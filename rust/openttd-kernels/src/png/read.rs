@@ -99,19 +99,19 @@ fn emit_stderr(line: &str) {
     #[cfg(test)]
     if STDERR.with_borrow_mut(|slot| {
         if let Some(lines) = slot.as_mut() {
-            lines.push(line.to_owned());
+            lines.push(line.trim_end_matches('\n').to_owned());
             return true;
         }
         false
     }) {
         return;
     }
-    stdio::print(stdio::stderr(), format!("{line}\n").as_bytes());
+    stdio::print(stdio::stderr(), line.as_bytes());
 }
 
 /// `png_default_warning`.
 fn warning(message: &str) {
-    emit_stderr(&format!("libpng warning: {message}"));
+    emit_stderr(&format!("libpng warning: {message}\n"));
 }
 
 /// The state of a file that is read (`png_struct`).
@@ -763,7 +763,7 @@ pub(crate) fn read(
     };
     read_png(&mut reader, keep).map_err(|message| {
         // `png_default_error`.
-        emit_stderr(&format!("libpng error: {message}"));
+        emit_stderr(&format!("libpng error: {message}\n"));
         Refused
     })
 }

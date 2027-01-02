@@ -24,7 +24,7 @@
 //! Each feature's function takes the record and its own Rust state. The same body serves a
 //! Rust-built and a C++-built object. An airport, industries, object, station or road stop
 //! resolver's town scope is built on first use: a Rust-built object holds it in its own
-//! member, which `scopes.state` reaches; a C++-built one in its
+//! member, which `scopes.state` reaches; a C++-built industries resolver holds it in its
 //! `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
 //!
 //! The `native` slot, the nested export `openttd_rust_spritegroup_resolve` and the C++ view

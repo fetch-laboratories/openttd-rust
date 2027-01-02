@@ -1688,9 +1688,9 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
     num_water_tiles
 }
 
-/// `GenerateObjects`, for world generation and the kept objects fixture: `out`,
-/// `tmp` and `aux` are the native results of its `CmdBuildObject` calls. Returns `Err(Failure::Abort)`
-/// when a progress call aborted generation.
+/// `GenerateObjects`, for world generation: `out`, `tmp` and `aux` are the native results
+/// of its `CmdBuildObject` calls. Returns `Err(Failure::Abort)` when a progress call
+/// aborted generation.
 ///
 /// # Safety
 /// `s` is the installed table, and the results are the caller's live records.
