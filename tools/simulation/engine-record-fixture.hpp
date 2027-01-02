@@ -43,14 +43,11 @@ template <typename T> struct FixtureEngineBackup {
 	bool valid = true;
 	static constexpr size_t Offset()
 	{
-		if constexpr (std::is_same_v<T, OpenTTDEngineGRFProps>) return offsetof(OpenTTDEngineBindings, grf_prop);
-		else if constexpr (std::is_same_v<T, RustVector<OpenTTDEngineCargoBinding>>) return offsetof(OpenTTDEngineBindings, grf_prop) + offsetof(OpenTTDEngineGRFProps, spritegroups);
-		else if constexpr (std::is_same_v<T, RustVector<OpenTTDEngineWagonOverride>>) return offsetof(OpenTTDEngineBindings, overrides);
-		else { static_assert(std::is_same_v<T, RustVector<BadgeID>>); return offsetof(OpenTTDEngineBindings, badges); }
+		static_assert(std::is_same_v<T, RustVector<OpenTTDEngineCargoBinding>>);
+		return offsetof(OpenTTDEngineBindings, grf_prop) + offsetof(OpenTTDEngineGRFProps, spritegroups);
 	}
 	static T &Value(OpenTTDEngineBindings *bindings) { return *reinterpret_cast<T *>(reinterpret_cast<char *>(bindings) + Offset()); }
 	explicit FixtureEngineBackup(T &value) : original(value), snapshot(openttd_test_engine_bindings_clone(reinterpret_cast<OpenTTDEngineBindings *>(reinterpret_cast<char *>(&value) - Offset()))) {}
-	FixtureEngineBackup(T &value, const std::vector<BadgeID> &replacement) : FixtureEngineBackup(value) { FixtureAssign(value, replacement); }
 	FixtureEngineBackup(const FixtureEngineBackup &) = delete;
 	~FixtureEngineBackup() { if (this->valid) this->Restore(); openttd_test_engine_bindings_drop(this->snapshot); }
 	const T &GetOriginalValue() const { assert(this->valid); return Value(this->snapshot); }

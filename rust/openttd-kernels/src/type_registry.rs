@@ -6,9 +6,10 @@
 //! label lists of `newgrf_railtype.cpp` and `newgrf_roadtype.cpp`, and the list growth of the
 //! `RAIL` and `ROTT` chunks' `Load` (`saveload/labelmaps_sl.cpp`).
 //!
-//! The types, the sorted lists and the four masks are process-wide statics; C++ reads the type
-//! arrays and the road/tram masks in place through references bound at startup. A body resolves an element once with [`railtypes`]
-//! or [`roadtypes`] and reaches its members through [`RailTypeInfoRef`] or [`RoadTypeInfoRef`].
+//! The types, the sorted lists and the four masks are process-wide statics; C++ reads only the
+//! type arrays in place through references bound at startup. A body resolves an element once with
+//! [`railtypes`] or [`roadtypes`] and reaches its members through [`RailTypeInfoRef`] or
+//! [`RoadTypeInfoRef`].
 //! An element never moves, so that a pointer into one stays valid; a reset assigns over it. The
 //! files stay in C++'s `_grf_files` and are read through [`GRFFileRef`].
 //!

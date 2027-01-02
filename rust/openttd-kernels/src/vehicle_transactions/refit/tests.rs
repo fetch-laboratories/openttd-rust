@@ -138,8 +138,8 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
     crate::economy_func::tests::set_price(Price::PR_BUILD_VEHICLE_WAGON, earlier);
 }
 
-/// `RefitVehicle`'s per-vehicle refit gate (`src/vehicle_cmd.cpp:414`) and `CmdRefitVehicle`'s
-/// `NUM_CARGO` refusal (`src/vehicle_cmd.cpp:551`).
+/// `RefitVehicle`'s per-vehicle refit gate (`src/vehicle_cmd.cpp:392`) and `CmdRefitVehicle`'s
+/// `NUM_CARGO` refusal (`src/vehicle_cmd.cpp:523`).
 #[test]
 fn vehicle_refit_eligibility_and_cargo_bounds() {
     use crate::cargo_type::CargoTypes;

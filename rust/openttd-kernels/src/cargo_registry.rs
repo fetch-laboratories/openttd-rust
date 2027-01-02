@@ -1013,10 +1013,12 @@ mod tests {
         file.cargo_list = NativeVec::from_vec(wide);
         file.cargo_list_is_fallback = false;
         file.grf_version = 8;
-        // SAFETY: `file` is live for the test; `&test_tables::SHARED` is inert.
-        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
+        // SAFETY: `file` is live and writable for the inverse-map build; `&test_tables::SHARED` is inert.
+        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw mut file) };
         build_cargo_translation_map(handle);
         assert_eq!(file.cargo_map[20], 1);
+        // SAFETY: `file` is live for the read-only lookup.
+        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
         assert_eq!(
             get_cargo_translation(1, handle, false),
             CargoType::INVALID_CARGO
@@ -1027,10 +1029,12 @@ mod tests {
         dup.cargo_list_is_fallback = false;
         for version in [6_u8, 7, 8] {
             dup.grf_version = version;
-            // SAFETY: `dup` is live for this iteration.
-            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const dup) };
+            // SAFETY: `dup` is live and writable for this iteration.
+            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw mut dup) };
             build_cargo_translation_map(handle);
             assert_eq!(dup.cargo_map[20], 0, "v{version}");
+            // SAFETY: `dup` is live for the read-only lookups.
+            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const dup) };
             assert_eq!(
                 get_cargo_translation(1, handle, true),
                 CargoType::from_base(20),
@@ -1063,8 +1067,8 @@ mod tests {
         file.grf_version = 8;
 
         let reserve = |file: &mut GRFFile, first: u32, last: u32, prop: i32, bytes: &[u8]| {
-            // SAFETY: `file` outlives `handle`.
-            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const *file) };
+            // SAFETY: `file` is live and writable for the call.
+            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw mut *file) };
             // SAFETY: `bytes` outlives `buf`.
             let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
             let res = cargo_reserve_info(handle, first, last, prop, &mut buf);
@@ -1164,8 +1168,12 @@ mod tests {
                 inv,
             ),
             (2, 2, b"MAIL", 0xD001, "Mail", Some(CargoClass::Mail), inv),
-            (5, 9, b"CRT9", 0xD002, "Crate", None, none),
-            (6, 4, b"CRT4", 0xD002, "Crate", None, none),
+            // Equal name AND equal bitnum tie pair (slots 5 and 6).
+            (5, 4, b"TIE1", 0xD002, "Crate", None, none),
+            (6, 4, b"TIE2", 0xD002, "Crate", None, none),
+            // Equal name with distinct bitnum tiebreaker (slot 10 bitnum 3 before slot 9 bitnum 9).
+            (9, 9, b"BOX9", 0xD008, "Box", None, none),
+            (10, 3, b"BOX3", 0xD008, "Box", None, none),
             (7, 10, b"BETA", 0xD003, "Beta", None, none),
             (8, 11, b"ALPH", 0xD004, "alpha", None, none),
             (
@@ -1251,12 +1259,12 @@ mod tests {
         );
 
         // Class + case-insensitive name + bitnum tie order:
-        // Passengers (20), Mail (2), "alpha" (8) before "Beta" (7),
-        // "Crate" bitnum 4 (6) before bitnum 9 (5), "Zeta" (25), then Special (24, 26).
+        // Passengers (20), Mail (2), "alpha" (8), "Beta" (7), "Box" bitnum 3 (10) before 9 (9),
+        // "Crate" equal-name equal-bitnum tie (5 before 6), "Zeta" (25), then Special (24, 26).
         let sorted: Vec<u8> = iterate_sorted_cargo_specs()
             .map(|cs| cs.index().base())
             .collect();
-        assert_eq!(sorted, vec![20, 2, 8, 7, 6, 5, 25, 24, 26]);
+        assert_eq!(sorted, vec![20, 2, 8, 7, 10, 9, 5, 6, 25, 24, 26]);
 
         // Slot 24 is the first Special: excluded from `_standard_cargo_mask` and
         // `_sorted_standard_cargo_specs`, yet pushed onto `town_production_cargoes[TPE_MAIL]`
@@ -1266,19 +1274,20 @@ mod tests {
         let standard: Vec<u8> = iterate_sorted_standard_cargo_specs()
             .map(|cs| cs.index().base())
             .collect();
-        assert_eq!(standard, vec![20, 2, 8, 7, 6, 5, 25]);
+        assert_eq!(standard, vec![20, 2, 8, 7, 10, 9, 5, 6, 25]);
         let mail_tpe: Vec<u8> = town_production_cargoes(TownProductionEffect::TPE_MAIL)
             .iter()
             .map(|cs| cs.index().base())
             .collect();
         assert_eq!(mail_tpe, vec![2, 24]);
 
-        // Disabling slot 20 preserves its prior `_sorted_cargo_types[20]` entry.
-        let old_order = sorted_cargo_type_order(CargoType::from_base(20));
-        cargo_spec_get(CargoType::from_base(20)).set_bitnum(INVALID_CARGO_BITNUM);
+        // Disabling slot 7 (nonzero prior sort index 3) preserves its prior `_sorted_cargo_types[7]`.
+        let old_order = sorted_cargo_type_order(CargoType::from_base(7));
+        assert_eq!(old_order, 3);
+        cargo_spec_get(CargoType::from_base(7)).set_bitnum(INVALID_CARGO_BITNUM);
         build_cargo_label_map();
         initialize_sorted_cargo_specs(&crate::test_tables::SHARED);
-        assert_eq!(sorted_cargo_type_order(CargoType::from_base(20)), old_order);
+        assert_eq!(sorted_cargo_type_order(CargoType::from_base(7)), old_order);
         assert_eq!(
             town_production_cargoes(TownProductionEffect::TPE_MAIL)
                 .iter()

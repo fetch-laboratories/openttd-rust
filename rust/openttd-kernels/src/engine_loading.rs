@@ -1361,7 +1361,7 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
     reason = "reads and clears the serialized loader's static in tests"
 )]
 pub(crate) fn take_list_order_changes() -> Vec<(EngineID, u16)> {
-    // SAFETY: Tests run serialized (`--test-threads 1`).
+    // SAFETY: Process isolation runs one test per process.
     unsafe { &mut *LIST_ORDER_CHANGES.get() }
         .drain(..)
         .map(|entry| (entry.engine, entry.target))

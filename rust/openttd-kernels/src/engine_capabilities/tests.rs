@@ -455,14 +455,16 @@ fn get_grfid_reads_live_action3_file_or_zero() {
     let mut record = Lifecycle::default();
     record.bindings.grf_prop.grfid = 0x0000_0BAD;
     record.bindings.grf_prop.grffile = std::ptr::null();
-    let e = EngineRef::of(&raw const record);
-    assert_eq!(get_grfid(&TEST_TABLE, e), 0);
+    assert_eq!(get_grfid(&TEST_TABLE, EngineRef::of(&raw const record)), 0);
 
     record.bindings.grf_prop.grffile = (&raw const file).cast();
-    assert_eq!(get_grfid(&TEST_TABLE, e), 0x613A_0003);
+    assert_eq!(
+        get_grfid(&TEST_TABLE, EngineRef::of(&raw const record)),
+        0x613A_0003
+    );
 }
 
-/// `Engine::GetCost` hits `NOT_REACHED` (`src/engine.cpp:280`) for `VEH_INVALID` before
+/// `Engine::GetCost` hits `NOT_REACHED` (`src/engine.cpp:317`) for `VEH_INVALID` before
 /// consulting any service table callback.
 #[test]
 fn get_cost_reaches_not_reached_for_invalid_vehicle_type() {
@@ -473,7 +475,7 @@ fn get_cost_reaches_not_reached_for_invalid_vehicle_type() {
     unreachable!("NOT_REACHED ends the child");
 }
 
-/// `Engine::GetRunningCost` hits `NOT_REACHED` (`src/engine.cpp:317`) for `VEH_INVALID` before
+/// `Engine::GetRunningCost` hits `NOT_REACHED` (`src/engine.cpp:280`) for `VEH_INVALID` before
 /// consulting any service table callback.
 #[test]
 fn get_running_cost_reaches_not_reached_for_invalid_vehicle_type() {

@@ -240,10 +240,10 @@ fn misc_flags_set_has_2cc_and_never_clear_it() {
 fn callback_mask_partial_range_updates_first_and_leaves_second_untouched() {
     use crate::newgrf_callbacks::VehicleCallbackMasks;
 
-    let first = Lifecycle::default();
-    let second = Lifecycle::default();
-    let first_ref = EngineRef::of(&raw const first);
-    let second_ref = EngineRef::of(&raw const second);
+    let mut first = Lifecycle::default();
+    let mut second = Lifecycle::default();
+    let first_ref = EngineRef::of(&raw mut first);
+    let second_ref = EngineRef::of(&raw mut second);
     first_ref
         .info()
         .set_callback_mask(VehicleCallbackMasks::from_base(0x0220));
@@ -307,4 +307,21 @@ fn read_list_position_change_partial_range_enqueues_first_and_fails_on_second() 
         crate::engine_loading::take_list_order_changes(),
         vec![(first, 0x01F6)]
     );
+}
+
+/// `CommonVehicleChangeInfo` prop `0x07` publishes `load_amount` (`src/newgrf/newgrf_act0.cpp:56-59`).
+#[test]
+#[expect(unsafe_code, reason = "the test's own stack engine and byte reader")]
+fn common_vehicle_change_info_prop_07_sets_load_amount() {
+    let mut record = Lifecycle::default();
+    let engine_ref = EngineRef::of(&raw mut record);
+    let bytes = [7_u8];
+    // SAFETY: `bytes` outlives `buf`.
+    let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+    let res = common_vehicle_change_info(engine_ref.info(), 0x07, &mut buf);
+    assert_eq!(
+        (res.ok(), buf.remaining()),
+        (Some(ChangeInfoResult::CIR_SUCCESS), 0)
+    );
+    assert_eq!(engine_ref.info().load_amount(), 7);
 }

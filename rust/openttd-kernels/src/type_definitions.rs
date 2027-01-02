@@ -926,25 +926,25 @@ mod tests {
         apply_rail(0, 0x17, &1_u32.to_le_bytes());
         apply_rail(1, 0x10, &[0x04]);
 
-        let ra = railtypes(r4aa).load();
-        let rb = railtypes(r4bb).load();
-        assert!(ra.powered_railtypes.test(r4bb) && ra.powered_railtypes.test(r4cc));
-        assert!(rb.powered_railtypes.test(r4aa));
-        assert!(ra.introduction_required_railtypes.test(r4bb));
-        assert!(rb.introduces_railtypes.test(r4aa));
-        assert_eq!(ra.curve_speed, 9);
-        assert_eq!(ra.fallback_railtype, 2);
-        assert_eq!(ra.acceleration_type, VehicleAccelerationModel::Maglev);
+        let ra = railtypes(r4aa);
+        let rb = railtypes(r4bb);
+        assert!(ra.powered_railtypes().test(r4bb) && ra.powered_railtypes().test(r4cc));
+        assert!(rb.powered_railtypes().test(r4aa));
+        assert!(ra.introduction_required_railtypes().test(r4bb));
+        assert!(rb.introduces_railtypes().test(r4aa));
+        assert_eq!(ra.curve_speed(), 9);
+        assert_eq!(ra.fallback_railtype(), 2);
+        assert_eq!(ra.acceleration_type(), VehicleAccelerationModel::Maglev);
         assert_eq!(
             (
-                ra.cost_multiplier,
-                ra.max_speed,
-                ra.maintenance_multiplier,
-                ra.introduction_date.base()
+                ra.cost_multiplier(),
+                ra.max_speed(),
+                ra.maintenance_multiplier(),
+                ra.introduction_date().base()
             ),
             (13, 177, 19, 1)
         );
-        assert!(rb.flags.test(RailTypeFlag::Hidden));
+        assert!(rb.flags().test(RailTypeFlag::Hidden));
     }
 
     /// `RoadTypeChangeInfo` enforces road-vs-tram powered-list exclusion, allows cross-subtype
@@ -1003,22 +1003,22 @@ mod tests {
             apply_road(rtt, 0, 0x14, &177_u16.to_le_bytes());
             apply_road(rtt, 0, 0x1C, &19_u16.to_le_bytes());
             apply_road(rtt, 0, 0x17, &1_u32.to_le_bytes());
-            let info = roadtypes(rt).load();
+            let info = roadtypes(rt);
             assert_eq!(
                 (
-                    info.cost_multiplier,
-                    info.max_speed,
-                    info.maintenance_multiplier,
-                    info.introduction_date.base()
+                    info.cost_multiplier(),
+                    info.max_speed(),
+                    info.maintenance_multiplier(),
+                    info.introduction_date().base()
                 ),
                 (13, 177, 19, 1)
             );
         }
-        let da = roadtypes(d4aa).load();
-        let ta = roadtypes(t4aa).load();
-        assert!(da.powered_roadtypes.test(d4bb));
-        assert!(!da.powered_roadtypes.test(t4aa));
-        assert!(da.introduction_required_roadtypes.test(t4aa));
-        assert!(ta.introduces_roadtypes.test(d4aa));
+        let da = roadtypes(d4aa);
+        let ta = roadtypes(t4aa);
+        assert!(da.powered_roadtypes().test(d4bb));
+        assert!(!da.powered_roadtypes().test(t4aa));
+        assert!(da.introduction_required_roadtypes().test(t4aa));
+        assert!(ta.introduces_roadtypes().test(d4aa));
     }
 }
