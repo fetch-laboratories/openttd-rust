@@ -81,15 +81,6 @@ public:
 	{
 		return this->record->road->state;
 	}
-	void SetState(uint8_t value)
-	{
-		this->record->road->state = value;
-	}
-
-	void SetFrame(uint8_t value)
-	{
-		this->record->road->frame = value;
-	}
 
 	size_t PathSize() const
 	{

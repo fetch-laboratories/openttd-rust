@@ -5,12 +5,8 @@
 //!
 //! # The resolver
 //!
-//! [`RoadStopScopeResolver`] is the original's scope as one record that both languages use in
-//! place: a Rust caller builds it inside its own [`RoadStopResolverObject`], and the C++
-//! `RoadStopScopeResolver` embeds it for the debug window and the fixtures
-//! that still build the C++ object. The scope's functions take the record on either path; the
-//! town scope is built on first use, in the Rust object's own member or in the C++ object's
-//! `std::optional`.
+//! [`RoadStopScopeResolver`] is the original's road-stop scope inside [`RoadStopResolverObject`],
+//! with its town scope built lazily in the Rust object's own member.
 //!
 //! # Contract
 //!
@@ -66,7 +62,7 @@ use crate::table::strings::{STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP};
 use crate::tile_type::TileIndex;
 use crate::timer_game_common::calendar_date;
 use crate::town::Town;
-use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{TownHolder, TownScope};
 use std::{ffi::c_void, ptr};
 
 pub(crate) mod draw;
@@ -74,27 +70,27 @@ pub(crate) mod draw;
 /// Maximum number of parts per station.
 pub(crate) const NUM_ROADSTOPSPECS_PER_STATION: u32 = 63;
 
+/// `RoadStopScopeResolver`: scope resolver for road stops.
+#[derive(Clone, Copy, Debug)]
+pub struct RoadStopScopeResolver {
+    /// %Tile of the station.
+    pub tile: TileIndex,
+    /// Instance of the station.
+    pub st: *mut BaseStation,
+    /// Station (type) specification.
+    pub roadstopspec: *const RoadStopSpec,
+    /// Type of cargo of the station.
+    pub cargo_type: CargoType,
+    /// Station type.
+    pub r#type: StationType,
+    /// Station axis.
+    pub view: u8,
+    /// Road type (used when no tile)
+    pub roadtype: RoadType,
+}
+
 crate::abi::shared_records! {
     fn abi_record;
-    /// `RoadStopScopeResolver`: scope resolver for road stops. The C++ `RoadStopScopeResolver`
-    /// embeds it.
-    #[derive(Clone, Copy)]
-    "OpenTTDRoadStopScopeResolver" ["roadstop_resolver"] => pub struct RoadStopScopeResolver {
-        /// %Tile of the station.
-        pub tile: TileIndex => "TileIndex",
-        /// Instance of the station.
-        pub st: *mut BaseStation => "OpenTTDBaseStation *",
-        /// Station (type) specification.
-        pub roadstopspec: *const RoadStopSpec => "const RoadStopSpec *",
-        /// Type of cargo of the station.
-        pub cargo_type: CargoType => "CargoType",
-        /// Station type.
-        pub r#type: StationType => "StationType",
-        /// Station axis.
-        pub view: u8 => "uint8_t",
-        /// Road type (used when no tile)
-        pub roadtype: RoadType => "RoadType",
-    }
     /// `RoadStopSpec`: road stop specification. The members of its `NewGRFSpecBase` base
     /// come first.
     "RoadStopSpec" ["road_stop_spec"] => pub struct RoadStopSpec {
@@ -142,10 +138,6 @@ impl crate::engine::bindings::CargoGrfPropsSpec for RoadStopSpec {
 /// The road-stop table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `RoadStopResolverObject::town_scope` of a C++ object: its scope, or null.
-    pub(crate) existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `RoadStopResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-    pub(crate) make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -633,23 +625,6 @@ pub(crate) unsafe fn get_variable(
     u32::MAX
 }
 
-/// `RoadStopScopeResolver::GetVariable`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_variable`].
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_variable(
-    scope: *mut RoadStopScopeResolver,
-    ro: *mut ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_variable(scope, ro, variable, parameter, available) }
-}
-
 /// `RoadStopResolverObject`: road stop resolver.
 pub(crate) struct RoadStopResolverObject {
     /// The base resolver.
@@ -788,26 +763,6 @@ unsafe fn road_stop_resolver_object_body(
     }
 }
 
-/// `RoadStopResolverObject::RoadStopResolverObject`'s body, for the C++ object's constructor.
-///
-/// # Safety
-/// As [`road_stop_resolver_object_body`].
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_resolver_object(
-    ro: *mut ResolverObject,
-    roadstop_scope: *mut RoadStopScopeResolver,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { road_stop_resolver_object_body(ro, roadstop_scope) };
-}
-
-/// The holder of the C++ `RoadStopResolverObject` `ro`'s town scope.
-pub(crate) fn native_town_holder(ro: *mut c_void) -> NativeTownHolder {
-    let s = services();
-    NativeTownHolder::new(ro, s.existing_town, s.make_town)
-}
-
 /// `RoadStopResolverObject::GetTown`: get the town scope associated with a road stop, if it
 /// exists. On the first call, the town scope is created (if possible), in `holder`.
 ///
@@ -835,20 +790,6 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     Some(holder.emplace(t, st.is_null()))
 }
 
-/// `RoadStopResolverObject::GetTown`, for the C++ object.
-///
-/// # Safety
-/// Live C++ road stop resolver `ro` whose scope's record is `roadstop_scope`.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_town(
-    roadstop_scope: *const RoadStopScopeResolver,
-    ro: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: The caller's contract.
-    unsafe { get_town(roadstop_scope, native_town_holder(ro)) }.unwrap_or(ptr::null_mut())
-}
-
 /// `RoadStopResolverObject::GetScope`'s choice: `roadstop_scope` for `VSG_SCOPE_SELF`,
 /// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
 /// `ResolverObject::GetScope`'s `default_scope`.
@@ -863,28 +804,6 @@ pub(crate) fn road_stop_get_scope<T>(
         VarSpriteGroupScope::VSG_SCOPE_PARENT => get_town().unwrap_or(default_scope),
         _ => default_scope,
     }
-}
-
-/// `RoadStopResolverObject::GetScope`, for the C++ object's override.
-///
-/// # Safety
-/// Live C++ road stop resolver `ro`, whose scope is `own` with the record `roadstop_scope`.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_scope(
-    roadstop_scope: *const RoadStopScopeResolver,
-    ro: *mut c_void,
-    own: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    road_stop_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        own,
-        // SAFETY: The caller's contract.
-        || unsafe { get_town(roadstop_scope, native_town_holder(ro)) },
-        default_scope,
-    )
 }
 
 /// The parameters of `GetRoadStopCallback` but its registers, under their names and in their
@@ -927,48 +846,6 @@ pub(crate) fn get_road_stop_callback(args: &RoadStopCallbackArgs, regs100: Regis
         args.param2,
     );
     object.resolve_callback(regs100)
-}
-
-/// [`get_road_stop_callback`], for the C++ facade.
-///
-/// # Safety
-/// `roadstopspec` is live, `st` null or live, and `regs` holds `size` writable values or is
-/// null with `size` zero.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the C++ facade passes GetRoadStopCallback's ten parameters with the span as two"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_callback(
-    callback: u16,
-    param1: u32,
-    param2: u32,
-    roadstopspec: *const RoadStopSpec,
-    st: *mut BaseStation,
-    tile: u32,
-    roadtype: u8,
-    r#type: u8,
-    view: u8,
-    regs: *mut i32,
-    size: usize,
-) -> u16 {
-    // SAFETY: The caller's contract: `regs` addresses `size` writable registers for the call.
-    let regs100 = unsafe { RegisterSpan::from_raw(regs, size) };
-    get_road_stop_callback(
-        &RoadStopCallbackArgs {
-            callback: CallbackID::from_underlying(callback),
-            param1,
-            param2,
-            roadstopspec,
-            st,
-            tile: TileIndex::from_base(tile),
-            roadtype: RoadType::from_underlying(roadtype),
-            r#type: StationType::from_underlying(r#type),
-            view,
-        },
-        regs100,
-    )
 }
 
 /// `RoadStopAnimationFrameAnimationHelper`: the frame is the road stop's in its station.
@@ -1269,23 +1146,6 @@ pub(crate) fn trigger_road_stop_randomisation(
     }
 }
 
-/// [`trigger_road_stop_randomisation`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_randomise(
-    st: *mut BaseStation,
-    tile: u32,
-    trigger: u8,
-    cargo_type: u8,
-) {
-    trigger_road_stop_randomisation(
-        st,
-        TileIndex::from_base(tile),
-        StationRandomTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    );
-}
-
 /// `GetRoadStopSpec`: the road stop spec of the tile `t`, or null where it has none.
 pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadStopSpec {
     let world = &World::new(services().shared());
@@ -1310,13 +1170,6 @@ pub(crate) fn road_stop_spec_of(
     } else {
         ptr::null()
     }
-}
-
-/// [`get_road_stop_spec`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_spec(t: u32) -> *const RoadStopSpec {
-    get_road_stop_spec(TileIndex::from_base(t))
 }
 
 /// `AllocateSpecToRoadStop`: allocate a `RoadStopSpec` to a station. This is called once per
@@ -1401,17 +1254,6 @@ pub(crate) fn assign_spec_to_road_stop(
     road_stop_update_cached_triggers(st);
 }
 
-/// [`assign_spec_to_road_stop`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_assign(
-    spec: *const RoadStopSpec,
-    st: *mut BaseStation,
-    specindex: u8,
-) {
-    assign_spec_to_road_stop(spec, st, specindex);
-}
-
 /// `DeallocateSpecFromRoadStop`: deallocate a `RoadStopSpec` from a station. Called when
 /// removing a single roadstop tile. `st` is the station to work with and `specindex` the index
 /// of the custom roadstop within the station's roadstop spec list.
@@ -1492,18 +1334,9 @@ pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
     }
 }
 
-/// [`road_stop_update_cached_triggers`], for the station consoles.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {
-    road_stop_update_cached_triggers(st);
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadStopResolverServices" ["roadstop_resolver"] => Services {
-        existing_town,
-        make_town,
         shared,
     };
 }
@@ -2054,5 +1887,35 @@ mod tests {
             StationAnimationTrigger::NewCargo,
             CargoType::from_base(0),
         );
+    }
+
+    /// Stop-type filtering in `GetIfStopIsForType` across all availability types and stop types
+    /// (`newgrf_roadstop.cpp:528-550`).
+    #[test]
+    fn road_stop_availability_matches_stop_type() {
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER,
+            RoadStopType::Bus
+        ));
+        assert!(!is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER,
+            RoadStopType::Truck
+        ));
+        assert!(!is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT,
+            RoadStopType::Bus
+        ));
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT,
+            RoadStopType::Truck
+        ));
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_ALL,
+            RoadStopType::Bus
+        ));
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_ALL,
+            RoadStopType::Truck
+        ));
     }
 }

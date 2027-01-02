@@ -60,6 +60,8 @@ use crate::station_gui::show_company_stations;
 use crate::story_gui::show_story_book;
 use crate::terraform_gui::show_editor_terraform_toolbar;
 use crate::terraform_gui::show_terraform_toolbar;
+use crate::town_gui::show_found_town_window;
+use crate::town_gui::show_town_directory;
 use crate::transparency_gui::show_transparency_toolbar;
 use crate::tree_gui::show_build_trees_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
@@ -227,14 +229,10 @@ use openttd_kernels::gui_api::set_starting_year;
 use openttd_kernels::gui_api::settings_client;
 use openttd_kernels::gui_api::settings_game;
 use openttd_kernels::gui_api::show_ai_config_window;
-use openttd_kernels::gui_api::show_found_town_window;
 use openttd_kernels::gui_api::show_gs_config_window;
-use openttd_kernels::gui_api::show_industry_cargoes_window;
 use openttd_kernels::gui_api::show_last_news_message;
 use openttd_kernels::gui_api::show_save_load_dialog;
 use openttd_kernels::gui_api::show_script_debug_window;
-use openttd_kernels::gui_api::show_subsidies_list;
-use openttd_kernels::gui_api::show_town_directory;
 use openttd_kernels::gui_api::snd_click_beep;
 use openttd_kernels::gui_api::snd_confirm_beep;
 use openttd_kernels::gui_api::sprite_exists;
@@ -1203,7 +1201,7 @@ fn toolbar_subsidies_click(w: WindowRef) -> CallBackFunction {
 
 /// `MenuClickSubsidies`: handle click on the entry in the Subsidies menu.
 fn menu_click_subsidies(_index: i32) -> CallBackFunction {
-    show_subsidies_list();
+    crate::subsidy_gui::show_subsidies_list();
     Cbf::CBF_NONE
 }
 
@@ -1454,7 +1452,7 @@ fn toolbar_industry_click(w: WindowRef) -> CallBackFunction {
 fn menu_click_industry(index: i32) -> CallBackFunction {
     match index {
         0 => show_industry_directory(),
-        1 => show_industry_cargoes_window(IndustryType::NUM_INDUSTRYTYPES),
+        1 => crate::industry_gui::show_industry_cargoes_window(IndustryType::NUM_INDUSTRYTYPES),
         2 => show_build_industry_window(),
         _ => {}
     }
@@ -2202,7 +2200,7 @@ impl WindowHandler for MainToolbarWindow {
             }
             Some(MainToolbarHotkeys::MTHK_SMALLMAP) => crate::smallmap_gui::show_small_map(),
             Some(MainToolbarHotkeys::MTHK_TOWNDIRECTORY) => show_town_directory(),
-            Some(MainToolbarHotkeys::MTHK_SUBSIDIES) => show_subsidies_list(),
+            Some(MainToolbarHotkeys::MTHK_SUBSIDIES) => crate::subsidy_gui::show_subsidies_list(),
             Some(MainToolbarHotkeys::MTHK_STATIONS) => show_company_stations(local_company()),
             Some(MainToolbarHotkeys::MTHK_FINANCES) => show_company_finances(local_company()),
             Some(MainToolbarHotkeys::MTHK_COMPANIES) => show_company(local_company()),

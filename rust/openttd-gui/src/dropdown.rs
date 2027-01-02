@@ -16,8 +16,8 @@ use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{Colours, Fill};
 use openttd_kernels::gui_api::{
     Dimension, DropDownList, DropDownOption, DropDownOptions, IntervalTimer, NWidgetDisplayFlag,
-    NWidgetPart, NativeItems, NativeMenu, PC_BLACK, Point, Rect, RectPadding, RustWindowDesc,
-    SZSP_NONE, ScrollbarStepping, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
+    NWidgetPart, NativeItems, PC_BLACK, Point, Rect, RectPadding, RustWindowDesc, SZSP_NONE,
+    ScrollbarStepping, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition,
     WindowRecord, WindowRef, close_window_by_class, cursor, fill_draw_pixel_info,
     get_main_view_bottom, get_main_view_top, get_string, get_vertical_dimension, gfx_fill_rect,
@@ -645,29 +645,6 @@ pub unsafe extern "C" fn openttd_rust_show_drop_down_list_at(
         colour: wi_colour,
     };
     show_drop_down_list_at(WindowRef::new(w), list, selected, button, options);
-}
-
-/// `ShowDropDownMenu`.
-///
-/// # Safety
-/// `w` is a live window, and `menu` with its strings is live for the call.
-#[expect(unsafe_code, reason = "a C ABI export that borrows its arguments")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_drop_down_menu(
-    w: *mut WindowRecord,
-    menu: *const NativeMenu,
-) {
-    // SAFETY: This function's contract.
-    let (menu, strings) = unsafe { (*menu, (*menu).strings()) };
-    show_drop_down_menu(
-        WindowRef::new(w),
-        strings,
-        menu.selected,
-        menu.button,
-        menu.disabled_mask,
-        menu.hidden_mask,
-        menu.width,
-    );
 }
 
 #[cfg(test)]

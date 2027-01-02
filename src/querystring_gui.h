@@ -18,7 +18,6 @@
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_query_string_drop(OpenTTDQueryString *query);
 void OPENTTD_RUST_CALL openttd_rust_query_string_new(OpenTTDQueryString *query, uint16_t size, uint16_t chars);
-void OPENTTD_RUST_CALL openttd_rust_update_osk_original_text(const OpenTTDWindow *parent, WidgetID button);
 }
 
 /**
@@ -40,8 +39,5 @@ struct QueryString : OpenTTDQueryString {
 	QueryString &operator=(const QueryString &) = delete;
 	~QueryString() { openttd_rust_query_string_drop(this); }
 };
-
-/** The face of `osk_gui.rs`. */
-inline void UpdateOSKOriginalText(const Window *parent, WidgetID button) { openttd_rust_update_osk_original_text(parent, button); }
 
 #endif /* QUERYSTRING_GUI_H */

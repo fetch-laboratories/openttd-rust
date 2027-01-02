@@ -47,10 +47,9 @@ use crate::viewport_type::{
     TrackedViewportSign, Viewport, ViewportSign, ViewportStringFlag, ViewportStringFlags,
 };
 use crate::window::installed::{
-    handle_click_on_sign, show_station_view_window, show_waypoint_window,
+    handle_click_on_sign, show_station_view_window, show_town_view_window, show_waypoint_window,
 };
 use crate::window_gui::{FrameFlag, FrameFlags, draw_frame_rect, widget_dimensions};
-use crate::window_openers::show_town_view_window;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom};
 use crate::zoom_type::ZoomLevel;
 

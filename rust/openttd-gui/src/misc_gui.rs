@@ -1343,23 +1343,6 @@ unsafe fn encoded(span: ByteSpan) -> EncodedString {
     EncodedString::from_native(unsafe { span.bytes() })
 }
 
-/// `GuiShowTooltips`.
-///
-/// # Safety
-/// `parent` is a live window or null, and `text` views the bytes of an `EncodedString`.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's string")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_gui_show_tooltips(
-    parent: *mut WindowRecord,
-    text: ByteSpan,
-    close_tooltip: TooltipCloseCondition,
-) {
-    let parent = WindowRef::from_ptr(parent);
-    // SAFETY: This function's contract: the caller's string outlives the call.
-    let copy = || unsafe { encoded(text) };
-    show_tooltips(parent, text.size == 0, copy, close_tooltip);
-}
-
 /// `ShowQueryString`.
 ///
 /// # Safety

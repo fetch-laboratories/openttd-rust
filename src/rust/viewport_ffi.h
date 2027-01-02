@@ -11,30 +11,17 @@
 #include <cstdint>
 #include "call_ffi.h"
 struct OpenTTDWindow;
-struct Town;
 
 extern "C" {
 extern bool _draw_bounding_boxes;
 
-extern const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
-
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 
-/** Press or release the button of a window that places something: whether it is pressed now. */
-uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
-/** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
 /** Reset the cursor and mouse mode handling back to default (normal cursor, only clicking in windows). */
 void OPENTTD_RUST_CALL openttd_rust_reset_object_to_place();
 /** The scrolls return whether the destination of the viewport was changed. A Z of -1 is the height of the map there. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to_tile(uint32_t tile, bool instant);
-uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, OpenTTDWindow *w, bool instant);
 /** Change the cursor and mouse click/drag handling to a mode for performing special operations like tile area selection, object placement, etc. */
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place(uint32_t icon, uint32_t pal, uint16_t mode, uint16_t window_class, int32_t window_num);
-/** Select or deselect a town, or null, for the highlight of its coverage. */
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, bool sel);
-/** Show a new Extra Viewport window. */
-void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
-/** Zoom the viewport of a window in or out: whether it did. */
-uint8_t OPENTTD_RUST_CALL openttd_rust_do_zoom_in_out_window(uint8_t how, OpenTTDWindow *w);
 }
 #endif /* RUST_VIEWPORT_FFI_H */

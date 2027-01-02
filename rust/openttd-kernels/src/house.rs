@@ -232,6 +232,10 @@ impl HouseSpecRef {
         @public get population: u8;
         /// building name
         @public get building_name: StringID;
+        /// acceptance level for the cargo slots
+        @public get cargo_acceptance: [u8; HOUSE_NUM_ACCEPTS as usize];
+        /// cargo types accepted by this house
+        @public get accepts_cargo: [CargoType; HOUSE_NUM_ACCEPTS as usize];
         /// some flags that describe the house (size, stadium etc...)
         @public get building_flags: BuildingFlags;
         /// where can it be built (climates, zones)

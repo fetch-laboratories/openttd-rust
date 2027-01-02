@@ -19,17 +19,12 @@
 void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner);
 void SetLocalCompany(CompanyID new_company);
 
-Money GetAvailableMoney(CompanyID company);
 CommandCost CheckOwnership(Owner owner, TileIndex tile = {});
 
 extern CompanyID _local_company;
 extern "C" CompanyID _current_company; ///< Company currently doing an action. Rust's static (company_func.rs), read and written in place.
 
 extern TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_colours;
-
-extern "C" PaletteID OPENTTD_RUST_CALL openttd_rust_get_company_palette(uint8_t company);
-/** The face of `company_func.rs`. */
-inline PaletteID GetCompanyPalette(CompanyID company) { return openttd_rust_get_company_palette(company.base()); }
 
 /**
  * Is the current company the local company?

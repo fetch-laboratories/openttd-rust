@@ -62,10 +62,7 @@ impl Tables {
                     shared,
                     ..Services::cargo_fixture(ptr::null())
                 })),
-                crate::newgrf_roadstop::exchange(leak(crate::newgrf_roadstop::Services {
-                    shared,
-                    ..crate::test_tables::ROAD_STOPS
-                })),
+                crate::newgrf_roadstop::exchange(leak(crate::newgrf_roadstop::Services { shared })),
                 crate::animated_tile::exchange(leak(crate::animated_tile::Services {
                     shared,
                     ..crate::test_tables::ANIMATION

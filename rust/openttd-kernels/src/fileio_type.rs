@@ -16,7 +16,7 @@ impl AbstractFileType {
     /// heightmap file
     pub const FT_HEIGHTMAP: Self = Self(3);
     /// town data file
-    pub(crate) const FT_TOWN_DATA: Self = Self(4);
+    pub const FT_TOWN_DATA: Self = Self(4);
     /// Invalid or unknown file type.
     pub(crate) const FT_INVALID: Self = Self(7);
 }

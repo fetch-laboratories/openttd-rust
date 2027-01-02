@@ -42,7 +42,6 @@ struct StationRect : public Rect {
 		ADD_FORCE
 	};
 
-	bool IsEmpty() const;
 	CommandCost BeforeAddTile(TileIndex tile, StationRectMode mode);
 };
 

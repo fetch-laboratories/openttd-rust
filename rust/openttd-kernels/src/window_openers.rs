@@ -17,8 +17,6 @@ use crate::company_type::CompanyID;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
-use crate::industry_type::IndustryType;
-use crate::town_type::TownID;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 use std::ffi::c_void;
@@ -33,22 +31,12 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowFoundTownWindow()`.
-        pub show_found_town_window: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
-        /// `ShowIndustryCargoesWindow(id)`.
-        pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
-        /// `ShowSubsidiesList()`.
-        pub show_subsidies_list: extern "C" fn(),
-        /// `ShowTownDirectory()`.
-        pub show_town_directory: extern "C" fn(),
-        /// `ShowTownViewWindow(town)`.
-        pub show_town_view_window: extern "C" fn(TownID),
     }
 }
 
@@ -77,19 +65,9 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
     OPENERS.exchange(openers);
 }
 
-/// `ShowTownViewWindow` (`town.h`): opens the window of a town.
-pub(crate) fn show_town_view_window(town: TownID) {
-    (openers().show_town_view_window)(town);
-}
-
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
-}
-
-/// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
-pub fn show_found_town_window() {
-    (openers().show_found_town_window)();
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
@@ -98,24 +76,8 @@ pub fn show_gs_config_window() {
     (openers().show_gs_config_window)();
 }
 
-/// `ShowIndustryCargoesWindow` (`gui.h`): open the window of the industry chains, with the chain of a
-/// type, or for `NUM_INDUSTRYTYPES` with the one it chooses itself. It goes with #1514.
-pub fn show_industry_cargoes_window(id: IndustryType) {
-    (openers().show_industry_cargoes_window)(id);
-}
-
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
 /// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
     (openers().show_script_debug_window)(show_company, new_window);
-}
-
-/// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
-pub fn show_subsidies_list() {
-    (openers().show_subsidies_list)();
-}
-
-/// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
-pub fn show_town_directory() {
-    (openers().show_town_directory)();
 }

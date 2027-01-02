@@ -506,7 +506,10 @@ pub(crate) fn reset_airport_tiles() {
     clippy::cast_possible_truncation,
     reason = "uint8_t airport_id = this->AddEntityID(...) and GetWithoutOverride(int i)"
 )]
-unsafe fn airport_set_entity_spec(manager: *mut OverrideManagerBase, r#as: *mut AirportSpec) {
+pub(crate) unsafe fn airport_set_entity_spec(
+    manager: *mut OverrideManagerBase,
+    r#as: *mut AirportSpec,
+) {
     // SAFETY: The caller's contract; field-sized loads.
     let (local_id, grfid, subst_id) = unsafe {
         let props = &(*r#as).grf_prop;
@@ -561,7 +564,7 @@ unsafe fn airport_set_entity_spec(manager: *mut OverrideManagerBase, r#as: *mut 
     clippy::cast_possible_truncation,
     reason = "StationGfx airpt_id = this->AddEntityID(...) and &tiles[int i]"
 )]
-unsafe fn airport_tile_set_entity_spec(
+pub(crate) unsafe fn airport_tile_set_entity_spec(
     manager: *mut OverrideManagerBase,
     airpts: *mut AirportTileSpec,
 ) {

@@ -29,7 +29,6 @@ enum class VehicleEnterTileState : uint8_t {
 
 using VehicleEnterTileStates = EnumBitSet<VehicleEnterTileState, uint8_t>;
 
-VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y);
 void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner);
 
 /* The faces of `tile_cmd.rs` for console fixtures. */

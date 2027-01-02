@@ -111,7 +111,7 @@ pub struct TownExpandModes(u8);
 crate::strong_typedef_type::impl_base!(TownExpandModes, u8);
 crate::base_bitset_type::impl_enum_bitset!(
     TownExpandModes, TownExpandMode, u8;
-    from_element, test, with
+    from_element, test, flip, with
 );
 impl TownExpandModes {
     /// `BaseBitSet::None`: whether no mode is in the set.
@@ -141,7 +141,7 @@ pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;
 
 /// Supported initial town sizes from `town_type.h`, including unnamed byte values.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TownSize(u8);
 crate::enum_type::impl_underlying!(TownSize, u8);
 impl TownSize {
@@ -159,7 +159,7 @@ impl TownSize {
 
 /// Town layouts from `town_type.h`; saved and loaded as an eight-bit value.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TownLayout(u8);
 crate::enum_type::impl_underlying!(TownLayout, u8);
 impl TownLayout {

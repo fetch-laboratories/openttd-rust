@@ -125,7 +125,6 @@ add_files(
     goal_base.h
     goal_cmd.h
     goal_type.h
-    graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
     ground_vehicle.cpp
@@ -142,7 +141,6 @@ add_files(
     industry.h
     industry_cmd.cpp
     industry_cmd.h
-    industry_gui.cpp
     industry_map.h
     industry_type.h
     industrytype.h
@@ -205,7 +203,6 @@ add_files(
     newgrf.h
     newgrf_airport.cpp
     newgrf_airport.h
-    newgrf_airporttiles.cpp
     newgrf_airporttiles.h
     newgrf_animation_type.h
     newgrf_badge.cpp
@@ -325,7 +322,6 @@ add_files(
     slope_func.h
     slope_type.h
     smallmap_gui.h
-    sortlist_type.h
     sound.cpp
     sound_func.h
     sound_type.h
@@ -358,7 +354,6 @@ add_files(
     subsidy_base.h
     subsidy_cmd.h
     subsidy_func.h
-    subsidy_gui.cpp
     subsidy_type.h
     terraform_cmd.h
     textbuf_gui.h
@@ -380,7 +375,6 @@ add_files(
     town.h
     town_cmd.cpp
     town_cmd.h
-    town_gui.cpp
     town_map.h
     town_type.h
     townname.cpp
@@ -420,9 +414,7 @@ add_files(
     water_map.h
     waypoint.cpp
     waypoint_base.h
-    waypoint_cmd.cpp
     waypoint_cmd.h
-    waypoint_func.h
     widget.cpp
     widget_type.h
     window_func.h

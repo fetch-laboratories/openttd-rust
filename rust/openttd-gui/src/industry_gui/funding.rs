@@ -7,6 +7,7 @@
 
 //! The window to fund, prospect or, in the scenario editor, build industries.
 
+use crate::industry_gui::show_industry_cargoes_window;
 use crate::misc_gui::show_query;
 use crate::newgrf_badge_gui::{draw_badge_column, draw_badge_name_list};
 use openttd_core::strings_type::TextDirection;
@@ -26,8 +27,7 @@ use openttd_kernels::gui_api::{
     get_param_max_digits, get_string, get_string_bounding_box, get_string_id_bounding_box,
     gfx_fill_rect, handle_place_push_button, interactive_random, interactive_random_range,
     local_company, maxdim, new_window, remove_all_industries, reset_object_to_place,
-    settings_client, settings_game, show_industry_cargoes_window, sorted_industry_types,
-    widget_dimensions,
+    settings_client, settings_game, sorted_industry_types, widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryType;
 use openttd_kernels::language::current_text_dir;

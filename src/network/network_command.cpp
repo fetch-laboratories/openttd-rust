@@ -85,6 +85,9 @@ void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED()
 void CcMoveWaypointName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 /** As above: `cc_terraform` in `terraform_gui.rs`. */
 void CcTerraform(Commands, const CommandCost &, Money, TileIndex) { NOT_REACHED(); }
+/** As above: both in `town_gui.rs`. */
+void CcFoundTown(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+void CcFoundRandomTown(Commands, const CommandCost &, Money, TownID) { NOT_REACHED(); }
 
 /** As above: both in `vehicle_gui.rs`. */
 void CcBuildPrimaryVehicle(Commands, const CommandCost &, VehicleID, uint, uint16_t, CargoArray) { NOT_REACHED(); }

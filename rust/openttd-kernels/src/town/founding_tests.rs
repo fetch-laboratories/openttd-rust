@@ -181,8 +181,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
 fn a_thousand_taken_names_exhaust_the_retries() {
     let stations = TestStations::new();
     let _fixture = Fixture::new(&stations);
-    // SAFETY: The process's one test reads the town-name list; a built-in generator reads none.
-    let parameters = unsafe { TownNameParams::new(0) };
+    let parameters = TownNameParams::new(0);
     let start = Randomizer {
         state: [0x1234, 0x5678],
     };

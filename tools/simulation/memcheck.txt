@@ -11,6 +11,5 @@ script-host-reload
 base-sets
 newgrf-loading-bindings
 orders-client-restore
-stations-commands-definitions-reordered
 companies-acquire
 saveload-load-errors
