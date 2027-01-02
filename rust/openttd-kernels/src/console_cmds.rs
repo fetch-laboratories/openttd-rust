@@ -767,7 +767,7 @@ fn con_framerate_window(argv: &[&[u8]]) -> bool {
         return false;
     }
 
-    crate::framerate_type::show_framerate_window();
+    crate::window::installed::show_framerate_window();
     true
 }
 

@@ -37,26 +37,6 @@ inline int UnScaleByZoom(int value, ZoomLevel zoom)
 }
 
 /**
- * Short-hand to apply GUI zoom level.
- * @param value Pixel amount at #ZoomLevel::Min (full zoom in).
- * @return Pixel amount at current interface size.
- */
-inline int UnScaleGUI(int value)
-{
-	return UnScaleByZoom(value, _gui_zoom);
-}
-
-/**
- * Scale traditional pixel dimensions to GUI zoom level, for drawing sprites.
- * @param value Pixel amount at #ZOOM_BASE (traditional "normal" interface size).
- * @return Pixel amount at current interface size.
- */
-inline int ScaleSpriteTrad(int value)
-{
-	return UnScaleGUI(value * ZOOM_BASE);
-}
-
-/**
  * Scale traditional pixel dimensions to GUI zoom level.
  * @param value Pixel amount at #ZOOM_BASE (traditional "normal" interface size).
  * @return Pixel amount at current interface size.

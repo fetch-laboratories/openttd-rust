@@ -34,8 +34,6 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
-        /// `ShowHighscoreTable()`.
-        pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.

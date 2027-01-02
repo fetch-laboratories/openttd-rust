@@ -65,6 +65,7 @@ from . import (
     objective_records,
     preload,
     savegame,
+    sound,
     text_files,
     world_specs,
 )
@@ -573,6 +574,9 @@ class Script:
     # Whether `clock_gettime(CLOCK_REALTIME)` advances deterministically on each read so
     # framerate measurements record nonzero, varying durations under the controlled clock.
     perf_clock: bool = False
+    # Whether `-ssdl` runs with synchronous SDL audio callbacks (`OPENTTD_GUI_SOUND_TICKS=1`)
+    # so `PFE_SOUND` measurements and sound pool allocations populate deterministically.
+    sound_ticks: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -2991,6 +2995,25 @@ def _with_mountain_hill(save: Path) -> Path:
     target = save.with_name("mountain.sav")
     target.write_bytes(savegame.set_map_arrays(data, {"MAPH": heights}))
     return target
+
+
+def _sound_set_files() -> dict[str, bytes]:
+    """Build a deterministic valid base sound set so `gui-framerate` allocates sound-pool bytes."""
+    sample = sound.wav(sound.form(bits=16), sound.chunk(b"data", sound.SIXTEEN))
+    table, body = b"", b""
+    for n in range(sound.SOUND_COUNT):
+        position = 8 * sound.SOUND_COUNT + len(body)
+        if n == 0:
+            position |= sound.NEW_FORMAT
+        table += sound.dword(position) + sound.dword(len(sample))
+        body += b"\x05sound" + sample
+    samples = table + body
+    return {
+        "baseset/test_sfx/test_sfx.cat": samples,
+        "baseset/test_sfx/test_sfx.obs": sound.sound_set(
+            "Test SFX", "TSFX", samples, "test_sfx.cat"
+        ),
+    }
 
 
 def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
@@ -15302,8 +15325,8 @@ industry_list = CTRL+SHIFT+J
             text("close console", "`", 2),
             drag(
                 "framerate: resize smaller to activate scrollbar",
-                (333, 249),
-                (333, 180),
+                (333, 259),
+                (333, 190),
             ),
             wheel("framerate: scroll down via wheel", 56, 130, -3),
             # Click visible row 6 while scrolled down by 3 -> opens AI 1 WorldTycoon (not World ticks).
@@ -15316,7 +15339,7 @@ industry_list = CTRL+SHIFT+J
                 "framerate: scroll back up via scrollbar up arrow",
                 *(click("", 333, 90, 2),) * 3,
             ),
-            drag("framerate: resize larger to show all rows", (333, 190), (333, 250)),
+            drag("framerate: resize larger to show all rows", (333, 199), (333, 260)),
             click("framerate: shade window (small caption)", 318, 30),
             pause("framerate: wait 100ms timer while shaded", 10),
             click("framerate: unshade window", 318, 30),
@@ -15328,12 +15351,15 @@ industry_list = CTRL+SHIFT+J
         ),
         save=ROOT / "migration/saves/own-scripts-april.sav",
         content=("WorldTycoon", "WorldDirector"),
-        files=CLEAR_CONSOLE,
+        settings={"misc": {"soundsset": "Test SFX"}, "sound": {"click_beep": "true"}},
+        files={**CLEAR_CONSOLE, **_sound_set_files()},
         perf_clock=True,
+        sound_ticks=True,
     ),
     # High score & end-game windows (#1510 PR 2-s): pre-populated hs.dat, opening paused (stays
-    # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Space dismiss), normal
-    # EndGameWindow and SCORE_MAX EndGameWindow via _check_end_game, and TC_RED highlight.
+    # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Ctrl+Q quit hotkey +
+    # Space dismiss), normal EndGameWindow and SCORE_MAX EndGameWindow via _check_end_game, and
+    # TC_RED highlight.
     "gui-highscore": Script(
         "32bpp-optimized",
         (
@@ -15348,17 +15374,23 @@ industry_list = CTRL+SHIFT+J
                 48,
             ),
             unseen(key("high scores: unhandled backquote swallowed", "backquote")),
+            key("high scores: Ctrl+Q opens quit confirmation", "ctrl+q"),
+            key("quit confirmation: dismiss by Escape", "escape"),
             key("high scores: close by Space (unpauses)", "space"),
             pause("advance across 1996 -> 1997 for normal end-game chart", 150),
             key("end game (normal): dismiss into high scores", "return"),
             key("high scores: dismiss by Escape", "escape"),
+            by_console("re-enable exit save", "set gui.autosave_on_exit true"),
             by_console("load scoremax save", "load scoremax.sav"),
             pause("advance across 1996 -> 1997 for SCORE_MAX end-game chart", 60),
             click("end game (SCORE_MAX): dismiss into high scores", 320, 240),
             key("high scores: dismiss after SCORE_MAX", "space"),
         ),
         commands=("CmdPause",),
-        settings={"news_display": {"new_vehicles": "off"}},
+        settings={
+            "gui": {"autosave_on_exit": "false"},
+            "news_display": {"new_vehicles": "off"},
+        },
         save=SAVE,
         changes={
             "PATS": {0: {"game_creation.ending_year": 1996}},
@@ -16369,6 +16401,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
+            **({"sound_driver": "-ssdl"} if script.sound_ticks else {}),
             "video": (
                 f"-v{'sdl' if script.opengl is None else 'sdl-opengl'}:"
                 + ",".join(("no_threads", *script.video_params))
@@ -16694,6 +16727,11 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             else {}
         ),
         **({"OPENTTD_GUI_PERF_CLOCK": "1"} if script.perf_clock else {}),
+        **(
+            {"SDL_AUDIODRIVER": "dummy", "OPENTTD_GUI_SOUND_TICKS": "1"}
+            if script.sound_ticks
+            else {}
+        ),
     }
 
 

@@ -231,6 +231,162 @@ const CLOCK_REALTIME: c_int = 0;
 static PERF_CLOCK: LazyLock<bool> =
     LazyLock::new(|| std::env::var_os("OPENTTD_GUI_PERF_CLOCK").is_some_and(|value| value == "1"));
 
+/// `SDL_AudioCallback`.
+type AudioCallback = unsafe extern "C" fn(*mut c_void, *mut u8, c_int);
+
+/// `SDL_AudioSpec`.
+#[repr(C)]
+struct AudioSpec {
+    freq: c_int,
+    format: u16,
+    channels: u8,
+    silence: u8,
+    samples: u16,
+    padding: u16,
+    size: u32,
+    callback: Option<AudioCallback>,
+    userdata: *mut c_void,
+}
+
+/// Cached per-process opt-in for synchronous SDL audio callbacks (`OPENTTD_GUI_SOUND_TICKS=1`).
+static SOUND_TICKS: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("OPENTTD_GUI_SOUND_TICKS").is_some_and(|value| value == "1"));
+
+/// State of the emulated SDL audio device when `SOUND_TICKS` is enabled.
+struct SoundDevice {
+    callback: Option<AudioCallback>,
+    buffer_size: usize,
+    paused: bool,
+}
+
+static SOUND_DEVICE: Mutex<SoundDevice> = Mutex::new(SoundDevice {
+    callback: None,
+    buffer_size: 0,
+    paused: true,
+});
+
+/// Drive one synchronous SDL audio mix callback when `SOUND_TICKS` is active and unpaused.
+#[expect(
+    unsafe_code,
+    reason = "invokes the game's SDL audio callback synchronously with a live buffer"
+)]
+fn pump_sound_tick() {
+    if !*SOUND_TICKS {
+        return;
+    }
+    let (callback, buffer_size) = {
+        let device = SOUND_DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+        if device.paused {
+            return;
+        }
+        let Some(callback) = device.callback else {
+            return;
+        };
+        (callback, device.buffer_size)
+    };
+    let mut buffer = vec![0_u8; buffer_size];
+    let len = c_int::try_from(buffer_size).unwrap_or_else(|_| stop("audio buffer too large"));
+    // SAFETY: `callback` is the game's live `SDL_AudioCallback`, and `buffer` has `len` bytes.
+    unsafe { callback(std::ptr::null_mut(), buffer.as_mut_ptr(), len) };
+}
+
+#[expect(
+    unsafe_code,
+    reason = "replaces SDL's function to avoid non-deterministic OS audio threads under SOUND_TICKS"
+)]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_OpenAudioDevice(
+    device: *const c_char,
+    iscapture: c_int,
+    desired: *const AudioSpec,
+    obtained: *mut AudioSpec,
+    allowed_changes: c_int,
+) -> u32 {
+    if !*SOUND_TICKS {
+        type OpenAudioDevice =
+            extern "C" fn(*const c_char, c_int, *const AudioSpec, *mut AudioSpec, c_int) -> u32;
+        // SAFETY: SDL 2 declares the function with this type.
+        let real = unsafe {
+            std::mem::transmute::<*mut c_void, OpenAudioDevice>(next(c"SDL_OpenAudioDevice"))
+        };
+        return real(device, iscapture, desired, obtained, allowed_changes);
+    }
+    if desired.is_null() {
+        return 0;
+    }
+    // SAFETY: Read only the fields that OpenTTD's `SoundDriver_SDL::Start` initializes (`sdl2_s.cpp`
+    // leaves `silence`, `padding`, `size`, and `userdata` uninitialized).
+    let (freq, format, channels, samples, callback) = unsafe {
+        (
+            (&raw const (*desired).freq).read(),
+            (&raw const (*desired).format).read(),
+            (&raw const (*desired).channels).read(),
+            (&raw const (*desired).samples).read(),
+            (&raw const (*desired).callback).read(),
+        )
+    };
+    let bytes_per_sample = u32::from(format & 0xFF) / 8;
+    let buffer_size = u32::from(samples) * u32::from(channels) * bytes_per_sample;
+    if !obtained.is_null() {
+        // SAFETY: The caller passes a live writable `SDL_AudioSpec` for `obtained`.
+        unsafe {
+            obtained.write(AudioSpec {
+                freq,
+                format,
+                channels,
+                silence: 0,
+                samples,
+                padding: 0,
+                size: buffer_size,
+                callback,
+                userdata: std::ptr::null_mut(),
+            });
+        }
+    }
+    let mut dev = SOUND_DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+    dev.callback = callback;
+    dev.buffer_size = buffer_size as usize;
+    dev.paused = true;
+    2
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_PauseAudioDevice(dev: u32, pause_on: c_int) {
+    if !*SOUND_TICKS {
+        type PauseAudioDevice = extern "C" fn(u32, c_int);
+        // SAFETY: SDL 2 declares the function with this type.
+        let real = unsafe {
+            std::mem::transmute::<*mut c_void, PauseAudioDevice>(next(c"SDL_PauseAudioDevice"))
+        };
+        real(dev, pause_on);
+        return;
+    }
+    if dev != 0 {
+        SOUND_DEVICE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .paused = pause_on != 0;
+    }
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_CloseAudio() {
+    if !*SOUND_TICKS {
+        type CloseAudio = extern "C" fn();
+        // SAFETY: SDL 2 declares the function with this type.
+        let real =
+            unsafe { std::mem::transmute::<*mut c_void, CloseAudio>(next(c"SDL_CloseAudio")) };
+        real();
+        return;
+    }
+    let mut dev = SOUND_DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+    dev.callback = None;
+    dev.buffer_size = 0;
+    dev.paused = true;
+}
+
 fn now() -> i64 {
     CLOCK
         .read()
@@ -944,7 +1100,10 @@ extern "C" fn SDL_PollEvent(place: *mut EventBytes) -> c_int {
             set_clipboard(&text);
         }
         match action {
-            None => return 0,
+            None => {
+                pump_sound_tick();
+                return 0;
+            }
             Some(Action::Event(event)) => {
                 // SAFETY: The module's contract; the games pass a place for the event.
                 unsafe { place.write(event.bytes()) };

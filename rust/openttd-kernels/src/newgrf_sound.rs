@@ -192,7 +192,7 @@ pub(crate) fn get_num_sounds() -> u32 {
 
 /// `GetSoundPoolAllocatedMemory`: get size of memory allocated to sound effects. Returns the
 /// approximate memory allocated by loaded sound effects.
-fn get_sound_pool_allocated_memory() -> usize {
+pub(crate) fn get_sound_pool_allocated_memory() -> usize {
     with_sounds(|sounds| {
         let data = sounds.iter().filter_map(|sound| sound.data.as_ref());
         data.map(|data| data.capacity()).sum()
@@ -355,7 +355,7 @@ pub(crate) fn play_tile_sound(
     snd_play_tile_fx(shared, sound_id, tile);
 }
 
-/// `GetSoundPoolAllocatedMemory`, for the framerate window.
+/// `GetSoundPoolAllocatedMemory`, for `sound-console.cpp` (#1777).
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_sound_pool_allocated_memory() -> usize {

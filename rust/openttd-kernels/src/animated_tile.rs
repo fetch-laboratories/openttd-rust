@@ -20,7 +20,6 @@ use crate::tile_cmd::may_animate_tile;
 use crate::tile_type::{TileIndex, TileType};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::{industry::Services as Industries, services::Services as Shared, town::Leaves};
-use std::mem::MaybeUninit;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -185,11 +184,7 @@ pub(crate) fn add_animated_tile(tile: TileIndex, mark_dirty: bool) {
     reason = "the framerate guard of the serialized game loop"
 )]
 pub(crate) fn animate_animated_tiles() {
-    let mut storage = MaybeUninit::uninit();
-    // SAFETY: `AnimateAnimatedTiles` runs in the game loop, serialized by the game-state
-    // mutex; the guard drops at the end of this body.
-    let _landscape_framerate =
-        unsafe { PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_LANDSCAPE) };
+    let _landscape_framerate = PerformanceAccumulator::new(PerformanceElement::PFE_GL_LANDSCAPE);
 
     if with_animated_tiles(|list| list.is_empty()) {
         return;

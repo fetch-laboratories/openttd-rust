@@ -86,6 +86,8 @@ crate::abi::service_table! {
         pub game_loop: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
         /// `std::make_unique<GameInstance>()`: the new instance's host, or null when it raised.
         pub game_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
+        /// `ScriptInstance::GetAllocatedMemory()`.
+        pub get_allocated_memory: extern "C" fn(*const ScriptInstance) -> usize,
         /// `delete` of an instance, the owning pointer's reset.
         pub instance_delete: extern "C" fn(*mut ScriptInstance),
         /// `ScriptInstance::LoadOnStack(data)`.
@@ -533,6 +535,11 @@ pub(crate) fn is_paused(host: *mut Host) -> bool {
 pub(crate) fn is_sleeping(host: *mut Host) -> bool {
     // SAFETY: `host` is a running instance's live host; a field-sized read.
     unsafe { (*host).suspend != 0 }
+}
+
+/// `ScriptInstance::GetAllocatedMemory` of the instance of `host`.
+pub(crate) fn get_allocated_memory(l: &Services, host: *mut Host) -> usize {
+    (l.get_allocated_memory)(shell(host))
 }
 
 #[cfg(test)]
