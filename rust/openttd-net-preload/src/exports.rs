@@ -17,12 +17,20 @@ use std::ffi::{CStr, c_char, c_int, c_uint, c_ulong, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::clock::{offset_secs, real_clock_gettime};
+use crate::lifecycle::{
+    client_sync_enabled, observes_fwrite, on_game_select_after, on_game_select_before,
+    on_pthread_join, on_stderr_write, on_thread_named,
+};
 use crate::loopback::{
     AF_INET, AF_INET6, AddrInfo, advance_game_turn, enabled as loopback_enabled,
     encode_ipv4_loopback, is_game_thread, is_local_sockaddr, record_game_thread, udp_redirect_port,
     wait_for_game_turn,
 };
-use crate::sdl_quit::{has_quit_trigger, take_quit_trigger, write_sdl_quit_event};
+use crate::sdl_control::{
+    fast_forward_enabled, fast_forward_keyboard_state, has_pending_event, next_event,
+    set_text_input_active,
+};
+use crate::sdl_quit::{SDL_EVENT_SIZE, has_quit_trigger, take_quit_trigger, write_sdl_quit_event};
 use crate::{CLOCK_MONOTONIC, TimeSpec, next, write_stderr};
 
 /// Linux `AF_UNSPEC` (`sys/socket.h`).
@@ -73,7 +81,8 @@ extern "C" fn clock_gettime(clock: c_int, tp: *mut TimeSpec) -> c_int {
     res
 }
 
-/// Interpose `pthread_setname_np` to record the `pthread_t` of `"ottd:game"`.
+/// Interpose `pthread_setname_np` to record `"ottd:game"`, optionally log thread starts, and
+/// hold `"ottd:savegame"` when `OPENTTD_NET_HOLD_SAVE_DIR` requests it.
 #[expect(unsafe_code, reason = "replaces pthread_setname_np")]
 #[unsafe(no_mangle)]
 extern "C" fn pthread_setname_np(thread: usize, name: *const c_char) -> c_int {
@@ -86,14 +95,84 @@ extern "C" fn pthread_setname_np(thread: usize, name: *const c_char) -> c_int {
     let res = real(thread, name);
     if res == 0 && !name.is_null() {
         // SAFETY: `name` is a live NUL-terminated thread name string.
-        if unsafe { CStr::from_ptr(name) }.to_bytes() == b"ottd:game" {
+        let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
+        if bytes == b"ottd:game" {
             record_game_thread(thread as u64);
         }
+        on_thread_named(thread as u64, bytes);
     }
     res
 }
 
-/// Interpose `select` to advance the `#1016` resolver barrier on the game-loop thread.
+/// Interpose `pthread_join` to log `NET574 save awaited` when the game thread awaits a held
+/// savegame thread (C++ `std::thread::join` calls `pthread_join@plt` directly).
+#[expect(unsafe_code, reason = "replaces pthread_join")]
+#[unsafe(no_mangle)]
+extern "C" fn pthread_join(thread: usize, retval: *mut *mut c_void) -> c_int {
+    static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    type Join = extern "C" fn(usize, *mut *mut c_void) -> c_int;
+    on_pthread_join(thread as u64);
+    // SAFETY: glibc declares `pthread_join` with this signature.
+    let real =
+        unsafe { std::mem::transmute::<*mut c_void, Join>(cached_next(&REAL, c"pthread_join")) };
+    real(thread, retval)
+}
+
+/// Interpose `fwrite` to observe unbuffered stderr `SendSync` / `Receive_SERVER_SYNC` lines
+/// strictly after `RTLD_NEXT` `fwrite` finishes.
+#[expect(unsafe_code, reason = "replaces the C library's fwrite")]
+#[unsafe(no_mangle)]
+extern "C" fn fwrite(ptr: *const c_void, size: usize, nmemb: usize, stream: *mut c_void) -> usize {
+    static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    type FWrite = extern "C" fn(*const c_void, usize, usize, *mut c_void) -> usize;
+    unsafe extern "C" {
+        fn fileno(stream: *mut c_void) -> c_int;
+    }
+    // SAFETY: The C library declares `fwrite` with this signature.
+    let real = unsafe { std::mem::transmute::<*mut c_void, FWrite>(cached_next(&REAL, c"fwrite")) };
+    let written = real(ptr, size, nmemb, stream);
+    if observes_fwrite()
+        && written > 0
+        && size > 0
+        && !ptr.is_null()
+        && !stream.is_null()
+        // SAFETY: `stream` is a live `FILE *` accepted by `real` above.
+        && unsafe { fileno(stream) } == 2
+        && let Some(byte_len) = size.checked_mul(written)
+    {
+        // SAFETY: `real` just read `byte_len` bytes from `ptr`.
+        let slice = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), byte_len) };
+        on_stderr_write(slice);
+    }
+    written
+}
+
+/// Whether any descriptor bit `< nfds` (capped at `FD_SETSIZE = 1024`) is set in `fd_set`.
+///
+/// # Safety
+/// `set` must be a valid initialized Linux `fd_set` (`128` bytes).
+#[expect(unsafe_code, reason = "inspects a Linux fd_set returned by select")]
+unsafe fn fd_set_has_any(set: *const c_void, nfds: c_int) -> bool {
+    let Ok(bits) = usize::try_from(nfds) else {
+        return false;
+    };
+    let bits = bits.min(1024);
+    if bits == 0 {
+        return false;
+    }
+    let full_bytes = bits / 8;
+    let rem_bits = bits % 8;
+    let total_bytes = full_bytes + usize::from(rem_bits != 0);
+    // SAFETY: Linux `fd_set` is 128 bytes (`1024` bits) and `total_bytes <= 128`.
+    let bytes = unsafe { std::slice::from_raw_parts(set.cast::<u8>(), total_bytes) };
+    if bytes[..full_bytes].iter().any(|&b| b != 0) {
+        return true;
+    }
+    rem_bits != 0 && (bytes[full_bytes] & ((1_u8 << rem_bits) - 1)) != 0
+}
+
+/// Interpose `select` to advance the `#1016` resolver barrier and client sync turn-completion
+/// markers on the game-loop thread.
 #[expect(unsafe_code, reason = "replaces the C library's select")]
 #[unsafe(no_mangle)]
 extern "C" fn select(
@@ -105,10 +184,23 @@ extern "C" fn select(
 ) -> c_int {
     static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
     type Select = extern "C" fn(c_int, *mut c_void, *mut c_void, *mut c_void, *mut c_void) -> c_int;
-    maybe_advance_game_turn();
+    let game_thread = is_game_thread();
+    if loopback_enabled() && game_thread {
+        advance_game_turn();
+    }
+    let track_sync = client_sync_enabled() && game_thread;
+    if track_sync {
+        on_game_select_before();
+    }
     // SAFETY: The C library declares `select` with this signature.
     let real = unsafe { std::mem::transmute::<*mut c_void, Select>(cached_next(&REAL, c"select")) };
-    real(nfds, readfds, writefds, exceptfds, timeout)
+    let res = real(nfds, readfds, writefds, exceptfds, timeout);
+    if track_sync {
+        // SAFETY: `real` succeeded on a live `readfds` `fd_set`.
+        let read_ready = res > 0 && !readfds.is_null() && unsafe { fd_set_has_any(readfds, nfds) };
+        on_game_select_after(read_ready);
+    }
+    res
 }
 
 /// Interpose `pselect` to advance the `#1016` resolver barrier on the game-loop thread.
@@ -376,20 +468,83 @@ extern "C" fn sendto(
     std::process::abort();
 }
 
-/// Interpose `SDL_PollEvent` to inject a single `SDL_QUIT` event when `OPENTTD_NET_SDL_QUIT_FILE`
-/// appears.
+/// Interpose `SDL_StartTextInput` to track focused text-input state for password injection.
+#[expect(unsafe_code, reason = "replaces SDL 2's SDL_StartTextInput")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_StartTextInput() {
+    static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    type StartTextInput = extern "C" fn();
+    // SAFETY: SDL 2 declares `SDL_StartTextInput` with this signature.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, StartTextInput>(cached_next(
+            &REAL,
+            c"SDL_StartTextInput",
+        ))
+    };
+    real();
+    set_text_input_active(true);
+}
+
+/// Interpose `SDL_StopTextInput` to track unfocused text-input state for password injection.
+#[expect(unsafe_code, reason = "replaces SDL 2's SDL_StopTextInput")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_StopTextInput() {
+    static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    type StopTextInput = extern "C" fn();
+    set_text_input_active(false);
+    // SAFETY: SDL 2 declares `SDL_StopTextInput` with this signature.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, StopTextInput>(cached_next(&REAL, c"SDL_StopTextInput"))
+    };
+    real();
+}
+
+/// Interpose `SDL_GetKeyboardState` to hold `SDL_SCANCODE_TAB` when `OPENTTD_NET_FAST_FORWARD=1`.
+#[expect(unsafe_code, reason = "replaces SDL 2's SDL_GetKeyboardState")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_GetKeyboardState(numkeys: *mut c_int) -> *const u8 {
+    static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    type GetKeyboardState = extern "C" fn(*mut c_int) -> *const u8;
+    if fast_forward_enabled() {
+        let (ptr, len) = fast_forward_keyboard_state();
+        if !numkeys.is_null() {
+            // SAFETY: The module's contract; non-null `numkeys` points to a writable `c_int`.
+            unsafe {
+                numkeys.write(c_int::try_from(len).unwrap_or(512));
+            }
+        }
+        return ptr;
+    }
+    // SAFETY: SDL 2 declares `SDL_GetKeyboardState` with this signature.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, GetKeyboardState>(cached_next(
+            &REAL,
+            c"SDL_GetKeyboardState",
+        ))
+    };
+    real(numkeys)
+}
+
+/// Interpose `SDL_PollEvent` to inject `SDL_QUIT` (`OPENTTD_NET_SDL_QUIT_FILE`) or queued
+/// console/password/exit events (`OPENTTD_NET_SDL_CMD_FILE`).
 #[expect(unsafe_code, reason = "replaces SDL 2's SDL_PollEvent")]
 #[unsafe(no_mangle)]
 extern "C" fn SDL_PollEvent(event: *mut u8) -> c_int {
     static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
     type PollEvent = extern "C" fn(*mut u8) -> c_int;
     if event.is_null() {
-        if has_quit_trigger() {
+        if has_quit_trigger() || has_pending_event() {
             return 1;
         }
     } else if take_quit_trigger() {
         // SAFETY: The module's contract; non-null `event` points to a writable `SDL_Event`.
         unsafe { write_sdl_quit_event(event) };
+        return 1;
+    } else if let Some(bytes) = next_event() {
+        // SAFETY: The module's contract; non-null `event` is writable for `SDL_EVENT_SIZE` bytes.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), event, SDL_EVENT_SIZE);
+        }
         return 1;
     }
     // SAFETY: SDL 2 declares `SDL_PollEvent` with this signature.

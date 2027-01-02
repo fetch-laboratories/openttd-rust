@@ -16,6 +16,15 @@
 //!   `OPENTTD_NET_UDP_PORT` broadcast redirection), resolves `getaddrinfo` numerically (`localhost`
 //!   as `::1` then `127.0.0.1`), and orders `"ottd:resolve"` behind a post-spawn turn of the
 //!   actual game-loop thread (`"ottd:game"` when present, else the process main thread, #1016).
+//! - [`lifecycle`]: `OPENTTD_NET_LOG_THREADS=1` logs `THREAD506 started <name>` after
+//!   `pthread_setname_np`; `OPENTTD_NET_HOLD_SAVE_DIR` holds `"ottd:savegame"` via FIFOs and logs
+//!   `NET574 save awaited` on `pthread_join`; `OPENTTD_NET_HOLD_TICKS_DIR` holds server frames 4
+//!   and 8 after unpause (`commands-out.log` `"Game unpaused"`); `OPENTTD_NET_CLIENT_SYNC_LOG=1`
+//!   emits `NET574 synced <F>` / `NET574 confirmed <F>` across stderr `Receive_SERVER_SYNC` and
+//!   game-thread `select()` calls.
+//! - [`sdl_control`]: `OPENTTD_NET_SDL_CMD_FILE` injects SDL 2 keyboard/text console and
+//!   `SDL_StartTextInput`-gated password actions through `SDL_PollEvent`;
+//!   `OPENTTD_NET_FAST_FORWARD=1` holds `SDL_SCANCODE_TAB` in `SDL_GetKeyboardState`.
 //! - [`sdl_quit`]: `OPENTTD_NET_SDL_QUIT_FILE` injects one `SDL_QUIT` event through
 //!   `SDL_PollEvent` when the trigger file appears.
 //! - `exports` holds the replaced C library and SDL symbols. It is omitted from unit-test builds
@@ -32,7 +41,9 @@ use std::ffi::{CStr, c_char, c_int, c_long, c_void};
 mod clock;
 #[cfg(not(test))]
 mod exports;
+mod lifecycle;
 mod loopback;
+mod sdl_control;
 mod sdl_quit;
 
 /// Linux `CLOCK_MONOTONIC` (`time.h`).
