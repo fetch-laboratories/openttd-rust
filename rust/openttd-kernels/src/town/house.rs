@@ -167,7 +167,7 @@ impl PostedCommand for CmdPlaceHouse {
             crate::command_post::town_founding().growth,
             crate::command_post::shared(),
         );
-        house.cmd_place_house(HouseCommandCall { result: out, flags }, *self);
+        house.cmd_place_house(&mut HouseCommandCall { result: out, flags }, *self);
     }
 }
 
@@ -1094,7 +1094,7 @@ impl<'a> House<'a> {
         crate::landscape_cmd::clear_command(unsafe { &*self.h.commands }, result, tile, flags);
     }
     /// `CmdPlaceHouse`; test clears write into the result, replaced on success.
-    pub(super) fn cmd_place_house(&self, call: HouseCommandCall<'_>, args: CmdPlaceHouse) {
+    pub(super) fn cmd_place_house(&self, call: &mut HouseCommandCall<'_>, args: CmdPlaceHouse) {
         let tile = args.tile;
         let house = args.house;
         let replace = args.replace;

@@ -1304,7 +1304,11 @@ impl PostedCommand for CmdSetGroupFlag {
 
 /// `CmdSetGroupFlag`: (un)set group flag from a group. The cost of this operation or an error
 /// is written to `cost`.
-pub(crate) fn cmd_set_group_flag(cost: &mut CommandCost, flags: DoCommandFlags, args: CmdSetGroupFlag) {
+pub(crate) fn cmd_set_group_flag(
+    cost: &mut CommandCost,
+    flags: DoCommandFlags,
+    args: CmdSetGroupFlag,
+) {
     let CmdSetGroupFlag {
         group_id,
         flag,

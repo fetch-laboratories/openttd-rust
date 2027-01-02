@@ -1216,7 +1216,12 @@ impl PostedCommand for CmdRenameEngine<'_> {
 }
 
 /// `CmdRenameEngine`: rename an engine.
-fn cmd_rename_engine(s: &Services, out: &mut CommandCost, flags: DoCommandFlags, cmd: CmdRenameEngine<'_>) {
+fn cmd_rename_engine(
+    s: &Services,
+    out: &mut CommandCost,
+    flags: DoCommandFlags,
+    cmd: CmdRenameEngine<'_>,
+) {
     let CmdRenameEngine { engine_id, text } = cmd;
     let Some(e) = get_if_valid(s.capabilities, engine_id) else {
         return crate::command_func::cmd_error(out);

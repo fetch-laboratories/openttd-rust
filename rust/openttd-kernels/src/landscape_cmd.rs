@@ -131,9 +131,7 @@ command_args!(CMD_LEVEL_LAND: CmdLevelLand { tile, start_tile, diagonal, lm } ->
 impl PostedCommand for CmdLevelLand {
     fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
-        with_costs(|[last_error, ret]| {
-            w.cmd_level_land(out, last_error, ret, flags, self)
-        })
+        with_costs(|[last_error, ret]| w.cmd_level_land(out, last_error, ret, flags, self))
     }
 }
 
@@ -298,8 +296,7 @@ fn terraform_tile_height(
             /* Terraform the neighboured corner. The resulting height difference should be 1. */
             height_diff += if height_diff < 0 { 1 } else { -1 };
             let failed = with_cost(|cost| {
-                let err_tile =
-                    terraform_tile_height(w, ts, cost, neighbour_tile, r + height_diff);
+                let err_tile = terraform_tile_height(w, ts, cost, neighbour_tile, r + height_diff);
                 if cost.failed() {
                     total_cost.take(cost);
                     return Some(err_tile);
@@ -400,12 +397,9 @@ impl<'a> World<'a> {
                     crate::water_cmd::clear_tile_water(&*owners.water, cost, tile, flags);
                 }
                 TileType::MP_VOID => crate::void_cmd::clear_tile_void(cost, tile, flags),
-                TileType::MP_INDUSTRY => crate::industry::clear_tile_industry(
-                    cost,
-                    tile,
-                    flags,
-                    &*owners.industry,
-                ),
+                TileType::MP_INDUSTRY => {
+                    crate::industry::clear_tile_industry(cost, tile, flags, &*owners.industry);
+                }
                 TileType::MP_TUNNELBRIDGE => with_cost(|ret| {
                     crate::tunnelbridge_cmd::clear_tile_tunnel_bridge(
                         &*owners.tunnel_bridge,
@@ -1284,13 +1278,8 @@ mod tests {
         let w = unsafe { World::new(&landscape) };
         let mut ts = TerraformerState::default();
         let mut out = CommandCost::new();
-        let err_tile = super::terraform_tile_height(
-            &w,
-            &mut ts,
-            &mut out,
-            TileIndex::from_base(4096),
-            -1,
-        );
+        let err_tile =
+            super::terraform_tile_height(&w, &mut ts, &mut out, TileIndex::from_base(4096), -1);
 
         assert_eq!(err_tile, TileIndex::INVALID_TILE);
         assert_eq!(CALLS.take(), [Call::FailedCheck]);

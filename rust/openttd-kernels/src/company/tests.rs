@@ -343,11 +343,7 @@ mod financial_command_tests {
             }
             let result = recorded(&out);
             // The animation of a changed balance is over tile 1, not over tile 0.
-            if self.op == 25
-                && self.execute
-                && result.error == 0
-                && !variant.is_multiple_of(2)
-            {
+            if self.op == 25 && self.execute && result.error == 0 && !variant.is_multiple_of(2) {
                 trace_invalidated();
                 trace_animation(super::super::neg(self.amount));
             }
@@ -622,7 +618,8 @@ mod control_tests {
                     );
                     assert!(
                         out.failed()
-                            && out.get_error_message() == crate::strings_type::StringID::INVALID_STRING_ID,
+                            && out.get_error_message()
+                                == crate::strings_type::StringID::INVALID_STRING_ID,
                         "asked {asked:#x} current {current} hostile {hostile}"
                     );
                 }
@@ -932,8 +929,8 @@ mod startup_tests {
     use crate::company::*;
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
-        COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FINANCE, MOVEMENT,
-        NETWORK_COMMAND, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
+        COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FINANCE, MOVEMENT, NETWORK_COMMAND,
+        OBJECTIVES, SHARED, TYPE_AVAILABILITY,
     };
     use std::cell::{Cell, RefCell};
 
@@ -2788,9 +2785,9 @@ mod evidence_tests {
             ..COMMANDS
         });
         let transactions = leak(crate::vehicle_transactions::TransactionServices {
-            shared,
             commands,
             groups,
+            shared,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
         let settings =

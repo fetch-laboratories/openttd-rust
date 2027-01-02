@@ -696,7 +696,9 @@ fn do_command_process_result(
 
     /* We failed; set the error and bail out */
     if res.failed() {
-        set_last_error(crate::script_error::string_to_error(res.get_error_message()));
+        set_last_error(crate::script_error::string_to_error(
+            res.get_error_message(),
+        ));
         return done(Outcome::FAILED, 0);
     }
 

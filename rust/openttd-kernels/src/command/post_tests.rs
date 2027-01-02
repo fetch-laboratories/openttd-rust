@@ -102,7 +102,10 @@ static WINDOWS: RustWindows = RustWindows {
     show_error_message: |wl, data| show_error_message(wl, &data),
     ..NO_WINDOWS
 };
-#[expect(unsafe_code, reason = "native callback receives a live CommandCost pointer")]
+#[expect(
+    unsafe_code,
+    reason = "native callback receives a live CommandCost pointer"
+)]
 extern "C" fn native_callback(
     index: u8,
     cmd: u8,

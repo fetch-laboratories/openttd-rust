@@ -113,7 +113,10 @@ fn a_bridge_passes_over_a_tunnel_head_and_across_a_lower_bridge() {
         if free {
             assert_eq!(cost.get_cost(), 0);
         } else {
-            assert_eq!(cost.get_error_message(), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+            assert_eq!(
+                cost.get_error_message(),
+                STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST
+            );
         }
     }
 }

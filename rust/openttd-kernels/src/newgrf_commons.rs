@@ -3,6 +3,7 @@
 //! cargo sprite-group keys and the fixed-property helpers.
 use crate::bitmath_func::{SetBitIterator, gb, has_bit, set_bit64};
 use crate::cargo_type::CargoType;
+use crate::command_type::CommandCost;
 use crate::company::is_local_company;
 use crate::debug::{Bytes, debug};
 use crate::direction_type::Axis;
@@ -17,7 +18,6 @@ use crate::newgrf_text::get_grf_string_id;
 use crate::newgrf_text::text_stack::get_grf_string_text_stack_parameters;
 use crate::newgrf_text_type::GRFStringID;
 use crate::rail_map::RailGroundType;
-use crate::command_type::CommandCost;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::sprite::DrawTileSeqStruct;
@@ -1327,7 +1327,11 @@ pub(crate) mod callback_tests {
                             .to_vec()
                     })
                     .unwrap_or_default();
-                assert_eq!(cost.encoded_message(), message, "{cb_res:#x}, local {local}");
+                assert_eq!(
+                    cost.encoded_message(),
+                    message,
+                    "{cb_res:#x}, local {local}"
+                );
             };
             check(0x005, Some(misc), Some(&[0xD123]));
             check(0x3FF, Some(text::STR_UNDEFINED), Some(&[]));

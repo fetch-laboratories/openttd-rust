@@ -118,7 +118,10 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
         let mut out = CommandCost::new();
         let allowed = get_refit_cost(&s, &mut out, vehicle.then_some(v), ENGINE, MAIL, 3);
         assert_eq!(
-            ((out.get_expenses_type().to_underlying(), out.get_cost()), allowed),
+            (
+                (out.get_expenses_type().to_underlying(), out.get_cost()),
+                allowed
+            ),
             ((expense, cost), automatic)
         );
         // The cargo's classes, the subtype and the file's own cargo.

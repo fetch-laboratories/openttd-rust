@@ -21,6 +21,7 @@ use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
+use crate::command_type::CommandCost;
 use crate::company_func::current_company;
 use crate::debug::debug;
 use crate::direction_type::{Axis, DiagDirection, Direction};
@@ -51,7 +52,6 @@ use crate::newgrf_spritegroup::{
 use crate::picker_gui::class_index_of;
 use crate::random_func;
 use crate::raw_field::read_field;
-use crate::command_type::CommandCost;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, shared};
 use crate::slope_type::{Corner, Slope};

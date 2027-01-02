@@ -217,9 +217,15 @@ pub(crate) fn command_do_discard(
     // process-lifetime command table.
     let command = unsafe { &*(&*(shared.station_commands)()).command };
     with_cost(|out| {
-        command_do(command, out, TileIndex::from_base(0), flags, |out, flags| {
-            body(out, flags);
-        });
+        command_do(
+            command,
+            out,
+            TileIndex::from_base(0),
+            flags,
+            |out, flags| {
+                body(out, flags);
+            },
+        );
     });
 }
 
@@ -1306,7 +1312,10 @@ mod money_tests {
     }
 
     #[test]
-    #[expect(unsafe_code, reason = "reads the fixture company's live finance record")]
+    #[expect(
+        unsafe_code,
+        reason = "reads the fixture company's live finance record"
+    )]
     fn money_short_circuits_and_cash_error() {
         check_short_circuits();
         check_passes();

@@ -598,15 +598,7 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
             );
             let spec = spec_with(file(version), group, CargoTypes::from_base(0));
             let mut cost = crate::command_type::CommandCost::new();
-            perform_station_tile_slope_check(
-                &mut cost,
-                north,
-                tile,
-                &raw const spec,
-                axis,
-                3,
-                2,
-            );
+            perform_station_tile_slope_check(&mut cost, north, tile, &raw const spec, axis, 3, 2);
             assert_eq!(
                 cost.failed().then(|| cost.get_error_message()),
                 error,

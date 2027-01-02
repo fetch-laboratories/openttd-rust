@@ -2070,11 +2070,13 @@ pub unsafe extern "C" fn openttd_rust_object_terraform(
     z_new: i32,
     tileh_new: u8,
 ) {
-    // SAFETY: The caller passes the installed table and its live result.
+    // SAFETY: The caller passes the installed table and its live exclusive result.
     let c = Ctx::new(unsafe { &*s });
+    // SAFETY: The caller passes a valid exclusive `CommandCost` slot.
+    let out = unsafe { &mut *out };
     terraform_tile_object(
         c,
-        unsafe { &mut *out },
+        out,
         tile,
         DoCommandFlags::from_base(flags),
         z_new,

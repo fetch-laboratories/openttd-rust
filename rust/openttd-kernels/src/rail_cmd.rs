@@ -558,18 +558,23 @@ struct Ctx<'a> {
     world: World<'a>,
     pbs: Pbs<'a>,
 }
-impl<'a> Ctx<'a> {
+impl Ctx<'_> {
     /// # Safety
     /// The table and its nested tables are valid for the synchronous call.
     unsafe fn new(s: *const RailCommandServices) -> Self {
         // SAFETY: native immutable process-lifetime tables.
         let s = unsafe { &*s };
+        // SAFETY: native immutable process-lifetime shared table.
         let shared = unsafe { &*s.shared };
+        // SAFETY: native immutable process-lifetime command table.
+        let command = unsafe { &*s.command };
+        // SAFETY: native immutable process-lifetime train table.
+        let train = unsafe { &*s.train };
         Self {
             s,
             shared,
-            command: unsafe { &*s.command },
-            train: unsafe { &*s.train },
+            command,
+            train,
             world: World::new(shared),
             pbs: Pbs::acquire(shared),
         }
@@ -1648,10 +1653,6 @@ impl<'a> Ctx<'a> {
     ///
     /// The original's to-do: p2 should be replaced by two bits for "along" and "against"
     /// the track.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "SetPresentSignals and SetSignalStates take the uint the original computes"
-    )]
     fn cmd_build_single_signal(
         &self,
         cost: &mut CommandCost,
@@ -2383,10 +2384,6 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdRemoveSingleSignal`: remove signals.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "SetPresentSignals takes the uint the original computes"
-    )]
     fn cmd_remove_single_signal(
         &self,
         cost: &mut CommandCost,
@@ -3198,7 +3195,12 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CheckBuildAbove_Track`.
-    fn check_build_above_track(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
+    fn check_build_above_track(
+        &self,
+        cost: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         if self.world.is_plain_rail(tile) {
             return cost.zero();
         }

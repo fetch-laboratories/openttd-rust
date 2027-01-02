@@ -772,7 +772,7 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
         spatial::rebuild_town_kdtree(&*services);
     }
     house::house(leaves, services).cmd_place_house(
-        house::HouseCommandCall {
+        &mut house::HouseCommandCall {
             result: &mut cost,
             flags: crate::command_type::DoCommandFlags::from_element(
                 crate::command_type::DoCommandFlag::Execute,

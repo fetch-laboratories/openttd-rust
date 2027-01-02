@@ -9,8 +9,8 @@
 //! `openttd-gui`.
 
 use crate::command::PostedCommand;
-use crate::network_command::CommandCallback;
 use crate::command_type::CommandCost;
+use crate::network_command::CommandCallback;
 use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::is_stopped_in_depot;

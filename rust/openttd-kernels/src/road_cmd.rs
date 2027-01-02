@@ -150,9 +150,13 @@ impl CommandContext {
     ) {
         // SAFETY: immutable native tables and exclusive stack slots outlive the call.
         let x = unsafe { Ctx::new(&*self.services) };
+        // SAFETY: caller owns exclusive stack `CommandCost` slots for the call.
+        let cost = unsafe { &mut *self.cost };
+        // SAFETY: caller owns a distinct exclusive stack `CommandCost` slot for `ret`.
+        let ret = unsafe { &mut *self.ret };
         x.build_road_into(
-            unsafe { &mut *self.cost },
-            unsafe { &mut *self.ret },
+            cost,
+            ret,
             flags,
             CmdBuildRoad {
                 tile,
@@ -526,7 +530,7 @@ impl<'a> Ctx<'a> {
 }
 
 /// Shared readers and the native callees, each in the original's vocabulary.
-impl<'a> Ctx<'a> {
+impl Ctx<'_> {
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -1800,10 +1804,6 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdBuildLongRoad`: build a long piece of road.
-    #[allow(
-        clippy::if_not_else,
-        reason = "CmdBuildLongRoad's if (ret.Failed()) branch order"
-    )]
     fn cmd_build_long_road(
         &self,
         cost: &mut CommandCost,
@@ -2581,7 +2581,7 @@ impl<'a> Ctx<'a> {
 
     /// `CmdConvertRoad`: convert one road subtype to another. Not meant to convert from road
     /// to tram.
-    #[allow(
+    #[expect(
         clippy::if_not_else,
         reason = "CmdConvertRoad's if (tt != MP_TUNNELBRIDGE) branch order"
     )]
@@ -2870,7 +2870,12 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CheckBuildAbove_Road`.
-    fn check_build_above_road(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
+    fn check_build_above_road(
+        &self,
+        cost: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         if !self.world.is_road_depot(tile) {
             return cost.zero();
         }

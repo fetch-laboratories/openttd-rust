@@ -323,8 +323,6 @@ fn authority_result(services: &Services, args: (u8, *const Town, bool)) -> Comma
     } else {
         DoCommandFlags::EMPTY
     };
-    // SAFETY: Real production dispatch; immutable tables outlive this call.
-    // No reference to the owner crosses a callback.
     if kind == 2 {
         check_if_authority_allows_new_station(
             services,
@@ -333,14 +331,10 @@ fn authority_result(services: &Services, args: (u8, *const Town, bool)) -> Comma
             flags,
         );
     } else {
+        // SAFETY: Real production dispatch; immutable tables outlive this call.
+        // No reference to the owner crosses a callback.
         unsafe {
-            check_for_town_rating(
-                services,
-                &mut out,
-                flags,
-                shell,
-                TownRatingCheckType(kind),
-            );
+            check_for_town_rating(services, &mut out, flags, shell, TownRatingCheckType(kind));
         }
     }
     out
@@ -417,7 +411,7 @@ fn authority_case(
         };
         let cost = authority_result(&services, (kind, shell, no_test));
         let (error_token, param) = if cost.succeeded() {
-            assert!(cost.encoded_message().is_empty());
+            assert_eq!(cost.encoded_message(), []);
             (0_u32, 0_u64)
         } else {
             /* Both authority entries fail only with the local authority's refusal. The policy

@@ -522,6 +522,7 @@ struct RoadStopRemoval<'a> {
 }
 
 /// `ChangeTileOwner_Station`'s arguments.
+#[derive(Clone, Copy)]
 struct StationOwnerChange<'a> {
     ownership: &'a crate::tile_owner::Context,
     tile: TileIndex,
@@ -1249,7 +1250,12 @@ impl PostedCommand for CmdOpenCloseAirport {
 
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
-    fn cmd_rename_station(&self, out: &mut CommandCost, flags: DoCommandFlags, args: CmdRenameStation) {
+    fn cmd_rename_station(
+        &self,
+        out: &mut CommandCost,
+        flags: DoCommandFlags,
+        args: CmdRenameStation,
+    ) {
         let st = Station::get_if_valid(self.shared, args.station_id);
         if st.is_null() {
             return crate::command_func::cmd_error(out);
@@ -1299,8 +1305,7 @@ impl Ctx<'_> {
         }
         let owner = base_station_base::owner(st);
         if owner != CompanyID::OWNER_NONE {
-            self.command
-                .ownership(out, owner, TileIndex::from_base(0));
+            self.command.ownership(out, owner, TileIndex::from_base(0));
             if out.failed() {
                 return StationID::Invalid;
             }
@@ -1346,8 +1351,7 @@ impl Ctx<'_> {
         {
             return crate::command_func::cmd_error(out);
         }
-        self.command
-            .ownership(out, owner, TileIndex::from_base(0));
+        self.command.ownership(out, owner, TileIndex::from_base(0));
         if out.failed() {
             return;
         }
@@ -2485,11 +2489,8 @@ impl Ctx<'_> {
                 continue;
             }
             if current_company() != CompanyID::OWNER_WATER {
-                self.command.ownership(
-                    ret,
-                    base_station_base::owner(st),
-                    TileIndex::from_base(0),
-                );
+                self.command
+                    .ownership(ret, base_station_base::owner(st), TileIndex::from_base(0));
                 error.add_cost_from(ret);
                 if error.failed() {
                     continue;
@@ -2606,11 +2607,8 @@ impl Ctx<'_> {
     ) {
         /* Current company owns the station? */
         if current_company() != CompanyID::OWNER_WATER {
-            self.command.ownership(
-                cost,
-                base_station_base::owner(st),
-                TileIndex::from_base(0),
-            );
+            self.command
+                .ownership(cost, base_station_base::owner(st), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -3506,11 +3504,8 @@ impl Ctx<'_> {
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
-            self.command.ownership(
-                cost,
-                base_station_base::owner(st),
-                TileIndex::from_base(0),
-            );
+            self.command
+                .ownership(cost, base_station_base::owner(st), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -3677,11 +3672,8 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let wp = Waypoint::get_if_valid(self.shared, road_world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
-            self.command.ownership(
-                cost,
-                base_station_base::owner(wp),
-                TileIndex::from_base(0),
-            );
+            self.command
+                .ownership(cost, base_station_base::owner(wp), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -4448,11 +4440,8 @@ impl Ctx<'_> {
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
-            self.command.ownership(
-                cost,
-                base_station_base::owner(st),
-                TileIndex::from_base(0),
-            );
+            self.command
+                .ownership(cost, base_station_base::owner(st), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -5057,8 +5046,7 @@ impl Ctx<'_> {
             crate::map_func::World::new(self.shared).get_station_index(tile),
         );
         let owner = base_station_base::owner(st);
-        self.command
-            .ownership(cost, owner, TileIndex::from_base(0));
+        self.command.ownership(cost, owner, TileIndex::from_base(0));
         if cost.failed() {
             return;
         }
@@ -5374,7 +5362,12 @@ impl Ctx<'_> {
     /// `CanRemoveRoadWithStop`: check if a drive-through road stop tile can be
     /// cleared. Road stops built on town-owned roads check the conditions that
     /// would allow clearing of the original road.
-    fn can_remove_road_with_stop(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
+    fn can_remove_road_with_stop(
+        &self,
+        cost: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         let road_world = crate::map_func::World::new(self.shared);
         /* Water flooding can always clear road stops. */
         if current_company() == CompanyID::OWNER_WATER {

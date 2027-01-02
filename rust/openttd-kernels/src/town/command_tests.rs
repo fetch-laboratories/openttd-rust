@@ -235,8 +235,8 @@ impl Fixture {
             houses: leak(house::HouseServices { commands: command }),
         });
         STATIONS.set(leak(crate::station_cmd::CommandServicesTable {
-            shared,
             command,
+            shared,
             ..tables::STATION_COMMANDS
         }));
         let objects = leak(crate::objects::ObjectServices {
@@ -253,10 +253,10 @@ impl Fixture {
         });
         let _ = deletion_commands(shared);
         let founding: &'static FoundingServices = leak(FoundingServices {
-            shared,
-            growth,
             command,
             commands,
+            growth,
+            shared,
         });
         let commands = leak(CommandServices {
             founding,
@@ -389,7 +389,7 @@ fn deity_commands_check_and_store_as_the_original() {
         fixture.run(
             // SAFETY: As above; the text lives for the call.
             |flags, out| unsafe {
-                cmd_town_set_text(s, out, flags, CmdTownSetText { town_id, text });
+                cmd_town_set_text(out, flags, CmdTownSetText { town_id, text });
             },
             state,
         )

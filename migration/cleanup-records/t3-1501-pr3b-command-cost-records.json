@@ -34,5 +34,17 @@
     "existing_alternatives": "Pure Rust unit tests cannot exercise the C++ CommandCost subclass copy/move/destructor and RustBytesAssign/RustBytesDrop ABI across MSVC/Clang/GCC.",
     "retirement_condition": "When the C++ CommandCost wrapper and src/script/api/script_object.hpp retire in Phase 6 (#1780, tracked on #736).",
     "retiring_owner": "#1780"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_cmd.rs | impl<'a> Ctx<'a> > fn cmd_convert_road | allow clippy::if_not_else",
+    "to": "rust/openttd-kernels/src/road_cmd.rs | impl Ctx<'_> > fn cmd_convert_road | allow clippy::if_not_else"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/water_cmd.rs | impl<'a> Ctx<'a> > fn do_build_lock | allow clippy::too_many_lines",
+    "to": "rust/openttd-kernels/src/water_cmd.rs | impl Ctx<'_> > fn do_build_lock | allow clippy::too_many_lines"
   }
 ]

@@ -212,6 +212,18 @@ fn candidate(creation_type: IndustryAvailabilityCallType) -> IndustryCandidate {
 /// size, whose town is null here. No answer allows a location and leaves a shape to the
 /// refused slopes. For a file below version 7 a shape's answer is a boolean; from there on,
 /// and for a location always, it goes through the shared location result.
+fn message(text: StringID, registers: [u32; 6]) -> Vec<u8> {
+    encoded(text.base(), &registers.map(|r| Param::N(u64::from(r))))
+}
+
+fn observed(out: &CommandCost) -> (bool, StringID, Vec<u8>) {
+    (
+        out.failed(),
+        out.get_error_message(),
+        out.encoded_message().to_vec(),
+    )
+}
+
 #[test]
 #[expect(unsafe_code, reason = "runs the checks over the test's live context")]
 fn a_proposed_industry_reads_and_answers_as_the_original() {
@@ -247,16 +259,6 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
             def_string: crate::table::strings::STR_UNDEFINED,
         })
     });
-    let message = |text: StringID, registers: [u32; 6]| {
-        encoded(text.base(), &registers.map(|r| Param::N(u64::from(r))))
-    };
-    let observed = |out: &CommandCost| {
-        (
-            out.failed(),
-            out.get_error_message(),
-            out.encoded_message().to_vec(),
-        )
-    };
     for result in [0, 1, 0x401, CALLBACK_FAILED] {
         ANSWER.set(result);
         let mut out = CommandCost::new();

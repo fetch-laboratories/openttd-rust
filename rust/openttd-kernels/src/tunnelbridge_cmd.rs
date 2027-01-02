@@ -333,7 +333,12 @@ impl<'a> Ctx<'a> {
         unsafe { &*self.rail.train }
     }
     /// `CheckBuildAbove_Track(tile, flags, axis, height)` into `out`.
-    fn check_build_above_track(&self, out: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
+    fn check_build_above_track(
+        &self,
+        out: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         // SAFETY: the rail command table is live for the synchronous call.
         unsafe { crate::rail_cmd::check_build_above_track(self.rail, out, tile, flags) };
     }

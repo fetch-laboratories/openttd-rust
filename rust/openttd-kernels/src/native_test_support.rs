@@ -474,7 +474,9 @@ pub unsafe extern "C" fn openttd_test_object_generate(
     aux: *mut crate::command_type::CommandCost,
 ) -> u8 {
     // SAFETY: This module's contract: `s` and the three costs are live for the call.
-    u8::from(unsafe { crate::objects::generate_objects(s, &mut *out, &mut *tmp, &mut *aux) }.is_ok())
+    u8::from(
+        unsafe { crate::objects::generate_objects(s, &mut *out, &mut *tmp, &mut *aux) }.is_ok(),
+    )
 }
 
 /// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.

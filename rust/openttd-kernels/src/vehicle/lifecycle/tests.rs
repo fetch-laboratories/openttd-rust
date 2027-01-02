@@ -839,13 +839,7 @@ fn send(
 ) -> crate::command_type::CommandCost {
     let mut out = crate::command_type::CommandCost::new();
     crate::orders::consist(v).set_round_trip_time(77);
-    send_to_depot(
-        v,
-        SendToDepot { flags, command },
-        &mut out,
-        commands(),
-        vs,
-    );
+    send_to_depot(v, SendToDepot { flags, command }, &mut out, commands(), vs);
     out
 }
 fn trip(v: VehicleRef) -> i32 {
@@ -899,7 +893,10 @@ fn send_to_depot_refuses_before_and_after_the_search() {
     v.set_subtype(crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.set_engine_type(tables::PLAIN_ENGINE);
     let missing = send(vs, v, EXECUTE, SERVICE);
-    assert_eq!(missing.get_error_message(), STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR);
+    assert_eq!(
+        missing.get_error_message(),
+        STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR
+    );
     assert_eq!(v.current_order().get_type(), OrderType::OT_NOTHING);
     assert_eq!(
         [

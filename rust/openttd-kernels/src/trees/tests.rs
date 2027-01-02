@@ -913,7 +913,7 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
     assert!(out.failed());
     assert_eq!(out.get_error_message(), STR_ERROR_CLEARING_LIMIT_REACHED);
     assert_eq!(out.get_cost(), 0);
-    assert!(events().is_empty());
+    assert_eq!(events(), []);
     assert_eq!(company.tree_limit(), 5 << 16);
     drop(company);
     set_mode(saved);

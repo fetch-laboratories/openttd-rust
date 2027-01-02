@@ -180,7 +180,7 @@ impl<'a> Commands<'a> {
         e.owner = town;
         e
     }
-    fn deity(&self, out: &mut CommandCost, id: TownID) -> Option<*mut Town> {
+    fn deity(out: &mut CommandCost, id: TownID) -> Option<*mut Town> {
         if current_company() != CompanyID::OWNER_DEITY {
             crate::command_func::cmd_error(out);
             return None;
@@ -749,23 +749,21 @@ impl PostedCommand for CmdTownSetText<EncodedStr<'_>> {
             town_id: self.town_id,
             text: ByteSpan::of(self.text.0),
         };
-        // SAFETY: The module's contract: process-lifetime tables.
-        unsafe { cmd_town_set_text(crate::command_post::town_commands(), out, flags, cmd) };
+        // SAFETY: The text bytes live for the call.
+        unsafe { cmd_town_set_text(out, flags, cmd) };
     }
 }
 
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
-/// Live command tables and text bytes for the call.
+/// Text bytes are valid for the call.
 pub(crate) unsafe fn cmd_town_set_text(
-    s: &CommandServices,
     out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdTownSetText,
 ) {
     let CmdTownSetText { town_id, text } = cmd;
-    let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, town_id) else {
+    let Some(t) = Commands::deity(out, town_id) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
@@ -816,7 +814,7 @@ pub(crate) unsafe fn cmd_town_growth_rate(
         growth_rate: rate,
     } = cmd;
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, town_id) else {
+    let Some(t) = Commands::deity(out, town_id) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
@@ -867,7 +865,7 @@ pub(crate) unsafe fn cmd_town_rating(
     } = cmd;
 
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, town_id) else {
+    let Some(t) = Commands::deity(out, town_id) else {
         return;
     };
     if !crate::company_base::is_valid_id(c.shared, company_id) {

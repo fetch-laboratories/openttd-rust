@@ -124,7 +124,11 @@ fn clearing_each_ground_costs_its_price_and_leaves_grass() {
                             ExpensesType::EXPENSES_CONSTRUCTION,
                             "{case}"
                         );
-                        assert_eq!(result.get_error_message(), StringID::INVALID_STRING_ID, "{case}");
+                        assert_eq!(
+                            result.get_error_message(),
+                            StringID::INVALID_STRING_ID,
+                            "{case}"
+                        );
                         if flags == execute {
                             // `m5` holds the ground above the density.
                             let density = if generating { 3 } else { 0 };

@@ -371,7 +371,10 @@ fn terraforming_and_building_above_water() {
             );
             assert_eq!(
                 above(part, top + free - missing),
-                Err((STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK, encoded.as_bytes().to_vec())),
+                Err((
+                    STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
+                    encoded.as_bytes().to_vec()
+                )),
                 "{part:?} {missing}"
             );
         }

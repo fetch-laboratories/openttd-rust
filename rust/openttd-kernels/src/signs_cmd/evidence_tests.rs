@@ -282,8 +282,8 @@ fn check_delete(signs: &TestSigns, editor: bool) {
             text: text(""),
         };
         let mut cost = CommandCost::new();
-    cmd_rename_sign(&mut cost, execute(), cmd);
-    assert!(cost.succeeded());
+        cmd_rename_sign(&mut cost, execute(), cmd);
+        assert!(cost.succeeded());
         let expected = [
             Call::DeleteRenameSignWindow(sign_id, before, 0),
             sign_list(0, 0, None),

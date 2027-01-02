@@ -10,8 +10,8 @@
 //! resolver callbacks can reenter.
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
-use super::resolver::IndustryAnimationBase;
 use super::Services;
+use super::resolver::IndustryAnimationBase;
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};

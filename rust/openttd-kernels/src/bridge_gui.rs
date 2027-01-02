@@ -147,7 +147,9 @@ pub fn list_buildable_bridges(
     bridge.run(flags, |ret, ()| {
         with_costs(|[type_check]| {
             let mut bl = GUIList::new();
-            let error = if !ret.failed() {
+            let error = if ret.failed() {
+                ret
+            } else {
                 /* check which bridges can be built */
                 let length = bridge_len.wrapping_add(2);
                 let tot_bridgedata_len = calc_bridge_len_cost_factor(length.cast_signed());
@@ -171,8 +173,6 @@ pub fn list_buildable_bridges(
                 }
                 /* give error cause if no bridges available here*/
                 type_check
-            } else {
-                ret
             };
 
             if !bl.is_empty() {

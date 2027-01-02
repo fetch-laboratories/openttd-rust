@@ -715,12 +715,7 @@ pub(crate) fn cmd_rename_president(
                     crate::tile_type::TileIndex::from_base(0),
                     crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |result, flags| {
-                        cmd_rename_company(
-                            s,
-                            result,
-                            flags,
-                            CmdRenameCompany { text: &transport },
-                        );
+                        cmd_rename_company(s, result, flags, CmdRenameCompany { text: &transport });
                     },
                 );
             });

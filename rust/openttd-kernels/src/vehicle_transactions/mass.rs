@@ -333,11 +333,11 @@ fn send_all_vehicles_to_depot(
     item: &mut CommandCost,
     flags: DoCommandFlags,
     service: bool,
-    vli: &VehicleListIdentifier,
+    vli: VehicleListIdentifier,
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
-    if !unsafe { generate(s, &mut list, *vli) } {
+    if !unsafe { generate(s, &mut list, vli) } {
         crate::command_func::cmd_error(cost);
         return;
     }
@@ -426,7 +426,7 @@ pub(crate) fn cmd_send_vehicle_to_depot(
             item,
             flags,
             cmd.depot_cmd.test(DepotCommandFlag::Service),
-            &cmd.vli,
+            cmd.vli,
         );
         return;
     }

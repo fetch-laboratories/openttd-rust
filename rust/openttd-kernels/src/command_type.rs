@@ -18,10 +18,11 @@ use crate::tile_type::TileIndex;
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// Rust-owned `EncodedString` storage preserving libstdc++'s 15-byte SSO while delegating
-    /// heap ownership to private-field `NativeVec<u8>`:
-    /// when `heap` is empty (`capacity == 0`), `inline_bytes[..inline_len]` holds up to 15
-    /// bytes with zero allocation; longer messages live in `heap` via `from_vec`/`into_vec`.
+    /// Rust-owned `EncodedString` storage preserving libstdc++'s 15-byte SSO.
+    ///
+    /// Delegates heap ownership to private-field `NativeVec<u8>`: when `heap` is empty
+    /// (`capacity == 0`), `inline_bytes[..inline_len]` holds up to 15 bytes with zero
+    /// allocation; longer messages live in `heap` via `from_vec`/`into_vec`.
     #[derive(Debug)]
     "OpenTTDEncodedMessage" ["command_cost"] => pub struct EncodedMessage {
         /// Heap buffer for messages > 15 bytes (private-field `NativeVec<u8>` prevents safe-Rust forging).
@@ -105,24 +106,24 @@ impl EncodedMessage {
     /// Move the stored bytes back into an [`EncodedString`] with zero copies.
     #[must_use]
     pub(crate) fn into_encoded_string(self) -> EncodedString {
-        if !self.heap.is_empty() {
-            EncodedString::from_encoded(EncodedBytes::Heap(self.heap.into_vec()))
-        } else {
+        if self.heap.is_empty() {
             let length = usize::from(self.inline_len).min(INLINE_CAPACITY);
             EncodedString::from_encoded(EncodedBytes::Inline {
                 length,
                 bytes: self.inline_bytes,
             })
+        } else {
+            EncodedString::from_encoded(EncodedBytes::Heap(self.heap.into_vec()))
         }
     }
 
     /// The stored encoded bytes.
     #[must_use]
     pub fn as_slice(&self) -> &[u8] {
-        if !self.heap.is_empty() {
-            self.heap.as_slice()
-        } else {
+        if self.heap.is_empty() {
             &self.inline_bytes[..usize::from(self.inline_len).min(INLINE_CAPACITY)]
+        } else {
+            self.heap.as_slice()
         }
     }
 }
@@ -791,7 +792,7 @@ mod tests {
         assert_eq!(c.get_error_owner(), Owner::Invalid);
         assert_eq!(c.get_error_message(), StringID::INVALID_STRING_ID);
         assert_eq!(c.get_extra_error_message(), StringID::INVALID_STRING_ID);
-        assert!(c.encoded_message().is_empty());
+        assert_eq!(c.encoded_message(), []);
 
         c.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 42);
         assert!(c.succeeded());
@@ -854,7 +855,7 @@ mod tests {
         assert_eq!(dst.get_cost(), 150);
         assert_eq!(dst.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
         assert_eq!(dst.encoded_message(), b"first-error");
-        assert!(src.encoded_message().is_empty());
+        assert_eq!(src.encoded_message(), []);
         // `AddCost(CommandCost &&)` leaves expense_type, owner, and extra_message untouched.
         assert_eq!(dst.get_expenses_type(), ExpensesType::EXPENSES_CONSTRUCTION);
         assert_eq!(dst.get_error_owner(), Owner::from_base(2));
@@ -892,7 +893,7 @@ mod tests {
         assert_eq!(dst.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
         assert_eq!(dst.get_extra_error_message(), STR_ERROR_OWNED_BY);
         assert_eq!(dst.encoded_message(), b"moved-payload");
-        assert!(src.encoded_message().is_empty());
+        assert_eq!(src.encoded_message(), []);
     }
 
     #[test]
@@ -958,7 +959,7 @@ mod tests {
             remote_cost.get_error_message(),
             STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY
         );
-        assert!(remote_cost.encoded_message().is_empty());
+        assert_eq!(remote_cost.encoded_message(), []);
     }
 
     #[test]
@@ -973,8 +974,9 @@ mod tests {
                 .encode_utf8(&mut buf)
                 .as_bytes(),
         );
-        cash_expected
-            .extend_from_slice(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()).as_bytes());
+        cash_expected.extend_from_slice(
+            format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()).as_bytes(),
+        );
         cash_expected.extend_from_slice(
             char::from_u32(SCC_RECORD_SEPARATOR)
                 .unwrap()
@@ -1010,7 +1012,7 @@ mod tests {
             let taken = c.take_encoded_message();
             assert_eq!(taken.as_bytes(), sample);
             assert!(c.encoded_message.heap.is_empty());
-            assert!(c.encoded_message().is_empty());
+            assert_eq!(c.encoded_message(), []);
         }
 
         // >= 16-byte messages keep the exact Vec allocation pointer unchanged across every move.

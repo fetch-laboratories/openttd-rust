@@ -1967,7 +1967,11 @@ impl CommandContext<'_> {
 
 impl Game<'_> {
     /// `CmdReverseTrainDirection`: reverse train.
-    fn cmd_reverse_train_direction(&self, c: &mut CommandContext<'_>, cmd: CmdReverseTrainDirection) {
+    fn cmd_reverse_train_direction(
+        &self,
+        c: &mut CommandContext<'_>,
+        cmd: CmdReverseTrainDirection,
+    ) {
         let CmdReverseTrainDirection {
             veh_id,
             reverse_single_veh,
