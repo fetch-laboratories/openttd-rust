@@ -24,6 +24,7 @@ import subprocess
 import tarfile
 import threading
 import time
+from collections.abc import Container
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -580,7 +581,7 @@ class _MirrorServer(http.server.ThreadingHTTPServer):
 class _MirrorHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
-    def log_message(self, _format: str, *_args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
     def _mirror_server(self) -> _MirrorServer:
@@ -952,19 +953,27 @@ def check_trace(role: str, trace: list[str], typed_lines: list[str]) -> None:
 DEDICATED_HOST = "127.0.0.5"
 
 
-def _free_dedicated_port() -> int:
-    """Choose a port free on both TCP and UDP at `DEDICATED_HOST`."""
-    for _ in range(32):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
+def _free_dedicated_port(avoid: Container[int] = ()) -> int:
+    """Choose a port free on both TCP and UDP at `DEDICATED_HOST`, excluding `avoid`."""
+    held: list[socket.socket] = []
+    try:
+        for _ in range(64):
+            tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            held.append(tcp)
             tcp.bind((DEDICATED_HOST, 0))
             port = int(tcp.getsockname()[1])
+            if port in avoid:
+                continue
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
                 try:
                     udp.bind((DEDICATED_HOST, port))
                 except OSError:
                     continue
             return port
-    raise RuntimeError(f"no TCP+UDP port free on {DEDICATED_HOST}")
+    finally:
+        for sock in held:
+            sock.close()
+    raise RuntimeError(f"no unmapped TCP+UDP port free on {DEDICATED_HOST}")
 
 
 def _write_dedicated_config(
@@ -1113,7 +1122,7 @@ class PassContext:
 def _run_pass_main(ctx: PassContext) -> tuple[list[str], list[str], list[str]]:
     """Pass 1: `-D` content session covering Phase A and Phase B."""
     run_dir = ctx.role_dir / "pass1-main"
-    game_port = _free_dedicated_port()
+    game_port = _free_dedicated_port(ctx.ports)
     ctx.ports[game_port] = "game1"
     _write_dedicated_config(
         run_dir, ctx.binary, game_port, "pause\necho CONTENT_READY\n"
@@ -1152,7 +1161,7 @@ def _run_pass_main(ctx: PassContext) -> tuple[list[str], list[str], list[str]]:
 def _run_pass_refusal(ctx: PassContext) -> list[str]:
     """Pass 2: `-D` refusal check against a closed loopback port."""
     run_dir = ctx.role_dir / "pass2-refusal"
-    game_port = _free_dedicated_port()
+    game_port = _free_dedicated_port(ctx.ports)
     ctx.ports[game_port] = "game2"
     _write_dedicated_config(
         run_dir, ctx.binary, game_port, "pause\necho REFUSAL_READY\n"

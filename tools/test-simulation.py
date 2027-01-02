@@ -3002,6 +3002,24 @@ print(json.dumps({
             udp.bind((content.DEDICATED_HOST, port))
         self.assertNotEqual(content.DEDICATED_HOST, "127.0.0.1")
 
+        # Deterministic check that a port already in `avoid` (e.g. `ctx.ports`) is skipped.
+        real_socket = socket.socket
+        collided = False
+
+        class _CollidingOnce(real_socket):
+            def getsockname(self) -> tuple[str, int]:
+                nonlocal collided
+                host, sock_port = super().getsockname()[:2]
+                if self.type == socket.SOCK_STREAM and not collided:
+                    collided = True
+                    return (host, 54321)
+                return (host, int(sock_port))
+
+        with patch.object(content.socket, "socket", _CollidingOnce):
+            picked = content._free_dedicated_port({54321})
+        self.assertTrue(collided)
+        self.assertNotEqual(picked, 54321)
+
 
 if __name__ == "__main__":
     unittest.main()

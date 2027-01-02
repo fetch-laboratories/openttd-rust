@@ -2,13 +2,13 @@
 //! Tests of addresses against the original's answers, and of listening against `std::net`.
 
 use super::{
-    NetworkAddress, ServerAddress, SocketList, get_peer_address, get_sock_address, insert_or_assign,
+    AddrInfo, NetworkAddress, ServerAddress, SocketList, get_peer_address, get_sock_address,
+    insert_or_assign,
 };
 use crate::company_type::CompanyID;
 use crate::debug::tests::take;
 use crate::os_abstraction::system::{
-    self as system, AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, SOCK_DGRAM,
-    SOCK_STREAM, addrinfo, sockaddr_in6,
+    AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, SOCK_DGRAM, SOCK_STREAM, sockaddr_in6,
 };
 use crate::os_abstraction::{Socket, int_size_of};
 use std::io::ErrorKind;
@@ -373,41 +373,13 @@ fn ipv6_lookups_and_netmasks_match_system_resolution() {
 
 /// Independently probe whether the system resolves `::1` for `SOCK_DGRAM` under `OpenTTD`'s
 /// `AI_ADDRCONFIG | AI_PASSIVE` flags and can bind an IPv6 loopback UDP socket.
-#[expect(
-    unsafe_code,
-    reason = "calls system getaddrinfo/freeaddrinfo with AI_ADDRCONFIG | AI_PASSIVE to probe ::1"
-)]
 fn ipv6_dgram_available() -> bool {
-    let mut ai = std::ptr::null_mut();
-    // SAFETY: Zero-initialized `addrinfo` is valid; both strings are NUL-terminated static CStrs.
-    let rc = unsafe {
-        let mut hints: addrinfo = std::mem::zeroed();
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_DGRAM;
-        hints.ai_flags = AI_ADDRCONFIG | AI_PASSIVE;
-        system::getaddrinfo(
-            c"::1".as_ptr().cast(),
-            c"0".as_ptr().cast(),
-            &raw const hints,
-            &raw mut ai,
-        )
-    };
-    if rc != 0 || ai.is_null() {
-        return false;
-    }
-    let mut resolved_v6 = false;
-    let mut cur = ai;
-    while !cur.is_null() {
-        // SAFETY: `cur` is a live node in the list returned by `getaddrinfo` before `freeaddrinfo`.
-        let node = unsafe { &*cur };
-        if node.ai_family == AF_INET6 {
-            resolved_v6 = true;
-            break;
-        }
-        cur = node.ai_next;
-    }
-    // SAFETY: `ai` was returned by a successful `getaddrinfo` call and is freed once here.
-    unsafe { system::freeaddrinfo(ai) };
+    let resolved_v6 = AddrInfo::lookup(
+        Some(c"::1"),
+        c"0",
+        (AF_UNSPEC, SOCK_DGRAM, AI_ADDRCONFIG | AI_PASSIVE),
+    )
+    .is_ok_and(|ai| ai.iter().any(|node| node.ai_family == AF_INET6));
     resolved_v6 && std::net::UdpSocket::bind("[::1]:0").is_ok()
 }
 
