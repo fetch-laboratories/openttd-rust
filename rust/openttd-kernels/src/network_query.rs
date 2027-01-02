@@ -459,6 +459,14 @@ mod tests {
                 && !aged
                 && let Some(q) = query_at(0)
             {
+                // Age below the 5-second limit first and verify the query stays pending.
+                socket::set_last_packet(q, steady_clock_nanoseconds() - 4_000_000_000);
+                assert!(send_receive(session, frame_services, std::ptr::null_mut()).is_ok());
+                assert!(
+                    query_at(0).is_some() && refreshing(item),
+                    "silent query must stay pending below the 5-second timeout"
+                );
+                // Now age past the 5-second limit so the next pump times it out.
                 socket::set_last_packet(q, steady_clock_nanoseconds() - 6_000_000_000);
                 aged = true;
             }
@@ -567,7 +575,125 @@ mod tests {
         }
     }
 
-    fn assert_query_statuses(session: &Session, frame_services: &Services, refused_port: u16) {
+    fn coord_wire(kind: u8, payload: &[u8]) -> Vec<u8> {
+        let size = u16::try_from(payload.len() + 3).unwrap();
+        let mut out = Vec::with_capacity(usize::from(size));
+        out.extend_from_slice(&size.to_le_bytes());
+        out.push(kind);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    /// Spawn a loopback Game Coordinator peer that records every `CLIENT_CONNECT` for
+    /// `+content574`, fails the first attempt, and drains any further queued packets via a
+    /// refused-port settle probe.
+    fn spawn_dup_coordinator(
+        listener: TcpListener,
+        refused_port: u16,
+    ) -> std::thread::JoinHandle<usize> {
+        const CLIENT_CONNECT: u8 = 6;
+        const GC_CONNECTING: u8 = 7;
+        const SERCLI_CONNECT_FAILED: u8 = 8;
+        const GC_CONNECT_FAILED: u8 = 9;
+        const GC_DIRECT_CONNECT: u8 = 11;
+        const COORD_VER: u8 = 6;
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("coordinator accept");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut connects = 0_usize;
+            let mut settled_sent = false;
+            loop {
+                let mut hdr = [0u8; 3];
+                stream.read_exact(&mut hdr).expect("coordinator packet");
+                let size = usize::from(u16::from_le_bytes([hdr[0], hdr[1]]));
+                let mut payload = vec![0u8; size.saturating_sub(3)];
+                stream
+                    .read_exact(&mut payload)
+                    .expect("coordinator payload");
+                if hdr[2] == CLIENT_CONNECT {
+                    assert_eq!(payload, [&[COORD_VER][..], b"+content574\0"].concat());
+                    connects += 1;
+                    if !settled_sent {
+                        stream
+                            .write_all(&coord_wire(GC_CONNECTING, b"dup\0+content574\0"))
+                            .unwrap();
+                        stream
+                            .write_all(&coord_wire(GC_CONNECT_FAILED, b"dup\0"))
+                            .unwrap();
+                        let mut direct = b"settle-dup\0".to_vec();
+                        direct.push(0);
+                        direct.extend_from_slice(b"127.0.0.1\0");
+                        direct.extend_from_slice(&refused_port.to_le_bytes());
+                        stream
+                            .write_all(&coord_wire(GC_DIRECT_CONNECT, &direct))
+                            .unwrap();
+                        stream.flush().unwrap();
+                        settled_sent = true;
+                    }
+                } else if hdr[2] == SERCLI_CONNECT_FAILED
+                    && payload == [&[COORD_VER][..], b"settle-dup\0", &[0][..]].concat()
+                {
+                    return connects;
+                }
+            }
+        })
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "reads live items of the isolated test's game list"
+    )]
+    fn assert_duplicate_invite_code(
+        session: &Session,
+        frame_services: &Services,
+        coord_listener: TcpListener,
+        refused_port: u16,
+    ) {
+        let peer = spawn_dup_coordinator(coord_listener, refused_port);
+        network_query_server(b"+content574");
+        network_query_server(b"+content574");
+
+        // Before releasing `ottd:resolve`, the duplicate's immediate failure callback already fires
+        // while the first request is still pending.
+        let item = find_item("+content574");
+        assert!(crate::tcp_connect::check_callbacks(session, std::ptr::null_mut()).is_ok());
+        assert!(
+            !refreshing(item),
+            "duplicate connecter must fail immediately"
+        );
+        // SAFETY: Live item of the isolated game list.
+        assert_eq!(unsafe { (*item).status }, NetworkGameStatus::NGLS_OFFLINE);
+        assert!(
+            crate::network_coordinator::connecting(),
+            "first invite-code request must remain pending"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !peer.is_finished() {
+            assert!(Instant::now() < deadline, "duplicate coordinator timed out");
+            assert!(crate::tcp_connect::check_callbacks(session, std::ptr::null_mut()).is_ok());
+            bump_loop();
+            assert!(send_receive(session, frame_services, std::ptr::null_mut()).is_ok());
+            crate::network_coordinator::send_receive();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            peer.join().expect("coordinator peer succeeded"),
+            1,
+            "duplicate invite-code query must send only one CLIENT_CONNECT"
+        );
+        // SAFETY: Live item of the isolated game list.
+        assert_eq!(unsafe { (*item).status }, NetworkGameStatus::NGLS_OFFLINE);
+    }
+
+    fn assert_query_statuses(
+        session: &Session,
+        frame_services: &Services,
+        coord_listener: TcpListener,
+        refused_port: u16,
+    ) {
         let cases = [
             (
                 "REFUSED",
@@ -627,7 +753,7 @@ mod tests {
                 "HANGUP",
                 spawn_responder(Vec::new(), false),
                 NetworkGameStatus::NGLS_OFFLINE,
-                true,
+                false,
             ),
             (
                 "SILENT",
@@ -658,13 +784,8 @@ mod tests {
             );
         }
 
-        // Duplicate invite-code query (`CODE`).
-        network_query_server(b"+content574");
-        network_query_server(b"+content574");
-        assert_eq!(
-            wait_query(session, frame_services, "+content574", false),
-            NetworkGameStatus::NGLS_OFFLINE
-        );
+        // Duplicate invite-code query (`CODE`): assert one outbound request and immediate second failure.
+        assert_duplicate_invite_code(session, frame_services, coord_listener, refused_port);
     }
 
     /// Loopback TCP queries for every refusal/timeout/duplicate-code status, manual server list
@@ -699,6 +820,8 @@ mod tests {
             ..tt::SESSION
         });
 
+        let coord_listener = TcpListener::bind("127.0.0.1:0").expect("coordinator listener");
+        let coord_port = coord_listener.local_addr().unwrap().port();
         let refused_port = TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -706,17 +829,17 @@ mod tests {
             .port();
         // SAFETY: Isolated test before spawning threads.
         unsafe {
-            std::env::set_var("OTTD_COORDINATOR_CS", format!("127.0.0.1:{refused_port}"));
+            std::env::set_var("OTTD_COORDINATOR_CS", format!("127.0.0.1:{coord_port}"));
         }
 
-        let all = newgrf_config::openttd_rust_all_grfs();
+        let all = newgrf_config::all_grfs();
         newgrf_config::insert_grf_config(
             all,
             0,
             make_grf(GRF_ID, KNOWN_MD5, b"offered.grf", b"Installed"),
         );
 
-        assert_query_statuses(session, frame_services, refused_port);
+        assert_query_statuses(session, frame_services, coord_listener, refused_port);
         assert_host_list_and_rescan(session, frame_services, all);
 
         bump_loop();

@@ -1007,15 +1007,27 @@ impl ClientDriver {
         );
         assert_eq!(status_of(b"+unread"), None, "expired by empty listing");
 
-        // 12. Idle timeout: 50s stays open, packet refreshes activity, 61s closes and fails +idle.
-        with(|c| c.last_activity = steady_clock_nanoseconds() - 50 * SECOND);
+        // 12. Idle timeout: 50s stays open, packet refreshes activity (so a second relative 50s
+        //     step stays open), then 61s closes and fails +idle.
+        let aged = steady_clock_nanoseconds() - 50 * SECOND;
+        with(|c| c.last_activity = aged);
         self.pump();
         assert!(tcp::is_connected(socket()));
         self.run_step("idle-alive");
         assert!(tcp::is_connected(socket()));
+        let refreshed = with(|c| c.last_activity);
+        assert!(
+            refreshed > aged + 40 * SECOND,
+            "incoming coordinator packet must refresh last_activity"
+        );
+        // Second consecutive 50s advance relative to refreshed `last_activity` (would be 100s
+        // old and disconnect if the packet above had not refreshed `last_activity`).
+        with(|c| c.last_activity -= 50 * SECOND);
+        self.pump();
+        assert!(tcp::is_connected(socket()));
 
         network_query_server(b"+idle");
-        with(|c| c.last_activity = steady_clock_nanoseconds() - 61 * SECOND);
+        with(|c| c.last_activity -= 61 * SECOND);
         self.run_step("idle-close");
         self.wait_done(b"+idle", NetworkGameStatus::NGLS_OFFLINE);
         assert!(!tcp::is_connected(socket()));
@@ -1071,7 +1083,7 @@ fn coordinator_client_direct_stun_turn_errors_listing_and_idle_timeout() {
     let frame_services = init_coordinator_test_world();
 
     // Seed `_all_grfs` with `GRF_ID` so lookup index 3 matches and 5 / 0x10000 do not.
-    let all = newgrf_config::openttd_rust_all_grfs();
+    let all = newgrf_config::all_grfs();
     let mut known_grf = GRFConfig::new(NativeVec::from_vec(b"offered.grf".to_vec()));
     known_grf.ident = GRFIdentifier {
         grfid: GRF_ID,

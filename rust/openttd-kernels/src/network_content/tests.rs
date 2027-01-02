@@ -252,7 +252,27 @@ fn id_list_reply(payload: &[u8]) -> Vec<u8> {
     reply
 }
 
-fn reply_for_request(kind: PacketContentType, payload: &[u8]) -> Vec<u8> {
+fn expected_extid_md5_payload() -> Vec<u8> {
+    let mut out = vec![2, ContentType::CONTENT_TYPE_AI.to_underlying()];
+    out.extend_from_slice(&0x4141_u32.to_le_bytes());
+    out.extend_from_slice(&[0; 16]);
+    out.push(ContentType::CONTENT_TYPE_AI.to_underlying());
+    out.extend_from_slice(&0x41_u32.to_le_bytes());
+    out.extend_from_slice(&MD5);
+    out
+}
+
+fn expected_extid_payload() -> Vec<u8> {
+    let mut out = vec![1, ContentType::CONTENT_TYPE_AI.to_underlying()];
+    out.extend_from_slice(&0x4141_u32.to_le_bytes());
+    out
+}
+
+fn reply_for_request(
+    kind: PacketContentType,
+    payload: &[u8],
+    extid_requests: &Mutex<Vec<(PacketContentType, Vec<u8>)>>,
+) -> Vec<u8> {
     let mut reply = Vec::new();
     match kind {
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_LIST => {
@@ -272,24 +292,36 @@ fn reply_for_request(kind: PacketContentType, payload: &[u8]) -> Vec<u8> {
         }
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_ID => reply.extend(id_list_reply(payload)),
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 => {
-            reply.extend(info_packet(&WireInfo {
-                cid: 110,
-                size: 50,
-                name: b"ext-md5",
-                uid: 0x4141,
-                md5: [0; 16],
-                ..WireInfo::default()
-            }));
+            extid_requests
+                .lock()
+                .unwrap()
+                .push((kind, payload.to_vec()));
+            if payload == expected_extid_md5_payload() {
+                reply.extend(info_packet(&WireInfo {
+                    cid: 110,
+                    size: 50,
+                    name: b"ext-md5",
+                    uid: 0x4141,
+                    md5: [0; 16],
+                    ..WireInfo::default()
+                }));
+            }
         }
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_EXTID => {
-            reply.extend(info_packet(&WireInfo {
-                cid: 111,
-                size: 60,
-                name: b"ext-any",
-                uid: 0x4141,
-                md5: [0x22; 16],
-                ..WireInfo::default()
-            }));
+            extid_requests
+                .lock()
+                .unwrap()
+                .push((kind, payload.to_vec()));
+            if payload == expected_extid_payload() {
+                reply.extend(info_packet(&WireInfo {
+                    cid: 111,
+                    size: 60,
+                    name: b"ext-any",
+                    uid: 0x4141,
+                    md5: [0x22; 16],
+                    ..WireInfo::default()
+                }));
+            }
         }
         PacketContentType::PACKET_CONTENT_CLIENT_CONTENT => {
             reply.extend(content_header_packet(
@@ -305,9 +337,13 @@ fn reply_for_request(kind: PacketContentType, payload: &[u8]) -> Vec<u8> {
     reply
 }
 
-fn spawn_content_server() -> u16 {
+type ExtIdLog = std::sync::Arc<Mutex<Vec<(PacketContentType, Vec<u8>)>>>;
+
+fn spawn_content_server() -> (u16, ExtIdLog) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("content server listener");
     let port = listener.local_addr().unwrap().port();
+    let extid_requests = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let recorded = std::sync::Arc::clone(&extid_requests);
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
@@ -319,14 +355,14 @@ fn spawn_content_server() -> u16 {
                 if stream.read_exact(&mut payload).is_err() {
                     break;
                 }
-                let reply = reply_for_request(kind, &payload);
+                let reply = reply_for_request(kind, &payload, &recorded);
                 if !reply.is_empty() && stream.write_all(&reply).is_err() {
                     break;
                 }
             }
         }
     });
-    port
+    (port, extid_requests)
 }
 
 static RESOLVE_GATE: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
@@ -462,7 +498,10 @@ fn assert_selection_and_dependencies(events: &Mutex<Vec<Event>>) {
         .all(|&p| info(p).state() == ContentInfoState::Unselected)));
 }
 
-fn assert_extid_pointer_stability_sounds_and_fallback_cancel(events: &Mutex<Vec<Event>>) {
+fn assert_extid_pointer_stability_sounds_and_fallback_cancel(
+    events: &Mutex<Vec<Event>>,
+    extid_requests: &ExtIdLog,
+) {
     let make_stub = |kind: ContentType, uid: u32, md5: [u8; 16]| {
         Box::into_raw(Box::new(ContentInfo {
             r#type: kind.to_underlying(),
@@ -495,6 +534,19 @@ fn assert_extid_pointer_stability_sounds_and_fallback_cancel(events: &Mutex<Vec<
     wait_for_event(events, "extid any 111", &|ev| {
         ev.contains(&Event::Info(111))
     });
+    assert_eq!(
+        *extid_requests.lock().unwrap(),
+        vec![
+            (
+                PacketContentType::PACKET_CONTENT_CLIENT_INFO_EXTID_MD5,
+                expected_extid_md5_payload(),
+            ),
+            (
+                PacketContentType::PACKET_CONTENT_CLIENT_INFO_EXTID,
+                expected_extid_payload(),
+            ),
+        ]
+    );
 
     // Pointer stability across re-fetch by ID: `100` updates version to `2.0` in place and
     // preserves `name == "alpha"`; unknown `999` is ignored.
@@ -638,7 +690,7 @@ fn content_client_callbacks_selection_dependency_tree_extid_and_pointer_stabilit
         .local_addr()
         .unwrap()
         .port();
-    let server_port = spawn_content_server();
+    let (server_port, extid_requests) = spawn_content_server();
 
     let window = WindowRef::new(std::ptr::NonNull::dangling().as_ptr());
     add_window_callback(window, cbs);
@@ -670,7 +722,7 @@ fn content_client_callbacks_selection_dependency_tree_extid_and_pointer_stabilit
     assert!(events.lock().unwrap().contains(&Event::Connect(true)));
 
     assert_selection_and_dependencies(events);
-    assert_extid_pointer_stability_sounds_and_fallback_cancel(events);
+    assert_extid_pointer_stability_sounds_and_fallback_cancel(events, &extid_requests);
 
     clear();
     assert!(with_infos(<[*mut ContentInfo]>::is_empty));

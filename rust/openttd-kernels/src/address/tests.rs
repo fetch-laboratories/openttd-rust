@@ -380,6 +380,7 @@ fn ipv6_lookups_and_netmasks_match_system_resolution() {
 )]
 fn dgram_listening_sockets_deduplicate_order_and_set_socket_options() {
     start();
+    let has_ipv6 = std::net::UdpSocket::bind("[::1]:0").is_ok();
     let overlong = vec![b'x'; 70];
     let mut sockets = SocketList::new();
     for host in [
@@ -396,6 +397,7 @@ fn dgram_listening_sockets_deduplicate_order_and_set_socket_options() {
 
     let mut last = Socket::INVALID_SOCKET;
     let mut saw_ipv4 = false;
+    let mut saw_ipv6 = false;
     for entry in &mut sockets {
         let sock = entry.first;
         if last != Socket::INVALID_SOCKET {
@@ -416,6 +418,8 @@ fn dgram_listening_sockets_deduplicate_order_and_set_socket_options() {
         } else {
             assert_eq!(family, AF_INET6);
             assert_eq!(bound.get_hostname(), b"::1");
+            assert!(!saw_ipv6, "::1 must not be bound twice");
+            saw_ipv6 = true;
         }
 
         #[cfg(unix)]
@@ -454,6 +458,10 @@ fn dgram_listening_sockets_deduplicate_order_and_set_socket_options() {
         }
     }
     assert!(saw_ipv4);
+    assert_eq!(
+        saw_ipv6, has_ipv6,
+        "IPv6 datagram socket must be opened whenever ::1 is bindable"
+    );
 
     for entry in &sockets {
         entry.first.close();

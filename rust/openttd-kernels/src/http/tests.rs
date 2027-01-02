@@ -306,6 +306,7 @@ static STALL_RESOLVE_GATE: (Mutex<u64>, std::sync::Condvar) =
     (Mutex::new(0), std::sync::Condvar::new());
 static STALL_EVENTS: std::sync::OnceLock<Mutex<Vec<(u32, i32)>>> = std::sync::OnceLock::new();
 static STALL_RECEIVED_INFO: AtomicBool = AtomicBool::new(false);
+static STALL_RECEIVED_POST_CANCEL_INFO: AtomicBool = AtomicBool::new(false);
 static STALL_DISCONNECTED: AtomicBool = AtomicBool::new(false);
 
 fn wait_stall_loop_end(name: &'static str) {
@@ -350,16 +351,36 @@ fn spawn_stall_content_server(listener: TcpListener, fallback_seen: Arc<AtomicBo
                     break;
                 }
                 if kind == PacketContentType::PACKET_CONTENT_CLIENT_INFO_LIST.to_underlying() {
-                    let mut body = vec![ContentType::CONTENT_TYPE_SCENARIO.to_underlying()];
-                    body.extend_from_slice(&123_u32.to_le_bytes());
-                    body.extend_from_slice(&2048_u32.to_le_bytes());
-                    body.extend_from_slice(b"s123\x001.0\0\0\0");
-                    body.extend_from_slice(&123_u32.to_le_bytes());
-                    body.extend_from_slice(&[0x11u8; 16]);
+                    let is_post_cancel = payload.first().copied()
+                        == Some(ContentType::CONTENT_TYPE_HEIGHTMAP.to_underlying());
+                    let (kind_byte, id, size, name, md5): (u8, u32, u32, &[u8], [u8; 16]) =
+                        if is_post_cancel {
+                            (
+                                ContentType::CONTENT_TYPE_HEIGHTMAP.to_underlying(),
+                                124,
+                                64,
+                                b"s124\x001.0\0\0\0",
+                                [0x22u8; 16],
+                            )
+                        } else {
+                            (
+                                ContentType::CONTENT_TYPE_SCENARIO.to_underlying(),
+                                123,
+                                2048,
+                                b"s123\x001.0\0\0\0",
+                                [0x11u8; 16],
+                            )
+                        };
+                    let mut body = vec![kind_byte];
+                    body.extend_from_slice(&id.to_le_bytes());
+                    body.extend_from_slice(&size.to_le_bytes());
+                    body.extend_from_slice(name);
+                    body.extend_from_slice(&id.to_le_bytes());
+                    body.extend_from_slice(&md5);
                     body.extend_from_slice(&[0, 0]);
-                    let size = u16::try_from(body.len() + 3).unwrap();
-                    let mut pkt = Vec::with_capacity(usize::from(size));
-                    pkt.extend_from_slice(&size.to_le_bytes());
+                    let pkt_size = u16::try_from(body.len() + 3).unwrap();
+                    let mut pkt = Vec::with_capacity(usize::from(pkt_size));
+                    pkt.extend_from_slice(&pkt_size.to_le_bytes());
                     pkt.push(PacketContentType::PACKET_CONTENT_SERVER_INFO.to_underlying());
                     pkt.extend_from_slice(&body);
                     let _ = stream.write_all(&pkt);
@@ -417,8 +438,10 @@ fn stall_content_callbacks() -> &'static crate::network_content::ContentWindowCa
     crate::test_kit::leak(crate::network_content::ContentWindowCallbacks {
         on_receive_content_info: |_, ci| {
             // SAFETY: Live ContentInfo pointer supplied by `network_content`.
-            if unsafe { (*ci).id } == 123 {
-                STALL_RECEIVED_INFO.store(true, Ordering::SeqCst);
+            match unsafe { (*ci).id } {
+                123 => STALL_RECEIVED_INFO.store(true, Ordering::SeqCst),
+                124 => STALL_RECEIVED_POST_CANCEL_INFO.store(true, Ordering::SeqCst),
+                _ => {}
             }
         },
         on_download_progress: |_, ci, bytes| {
@@ -538,6 +561,12 @@ fn a_stalled_content_http_download_reports_progress_failure_and_recovers() {
         events.lock().unwrap().contains(&(123, -1))
     });
     assert!(STALL_DISCONNECTED.load(Ordering::SeqCst));
+    // Pump the content TCP connection through a bounded follow-up exchange so any unintended
+    // TCP fallback (`CLIENT_CONTENT`) queued by `OnFailure` is flushed and observed.
+    request_content_list_type(ContentType::CONTENT_TYPE_HEIGHTMAP);
+    wait_until("post-cancel content info 124", &|| {
+        STALL_RECEIVED_POST_CANCEL_INFO.load(Ordering::SeqCst)
+    });
     assert!(!fallback_requested.load(Ordering::SeqCst));
     assert_eq!(
         transfer(mirror_port, "/pieces", b""),

@@ -38,7 +38,7 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
     };
     let mut config = GRFConfig::new(NativeVec::from_vec(b"seven.grf".to_vec()));
     config.ident = scanned;
-    let all = newgrf_config::openttd_rust_all_grfs();
+    let all = newgrf_config::all_grfs();
     newgrf_config::insert_grf_config(all, 0, newgrf_config::new_config(config));
 
     // The table: 5 is a scanned NewGRF, and 6 one that this side does not have.
@@ -613,7 +613,7 @@ fn deserialize_all_protocol_versions_and_edge_cases() {
         md5sum: WireGameInfo::KNOWN_MD5,
     };
     crate::newgrf_text::add_default_grf_text_to_wrapper(&mut known_grf.name, b"Installed");
-    let all = newgrf_config::openttd_rust_all_grfs();
+    let all = newgrf_config::all_grfs();
     newgrf_config::insert_grf_config(all, 0, newgrf_config::new_config(known_grf));
 
     assert_versions_0_to_8(shared);
