@@ -8,19 +8,21 @@ boundary, animated-tile trigger, and GRF v7/v8 semantic difference without C++ a
   - local 0 `Autoremove2x2`: 2x2 `ObjectFlag::Autoremove` (terraforming hits two-pass/indirect clear)
   - local 1 `CallbackV8`: 2x2 animated (`Animation | AnimRandomBits`, 4 views, triggers `Built | TileLoop`),
     `SlopeCheck` (invokes `0x7E` construction-variable procedure, probes readonly parent PSA slot 2,
-    rejects sloped tiles; view 2 accepts only when `var 0x60(0) == 0xFFFE` so building over owned land
-    under a bridge proves `SlopeCheck` runs before clear), randomized `Colour` (`0xA4`/`0xA5`),
+    rejects sloped tiles; view 2 checks `var 0x60(0) == 3` on north tile `var 0x18 == 0` so building
+    over an autoremove `WaterBeacon` under a bridge proves `SlopeCheck` runs before clear and reaches
+    the bridge guard), randomized `Colour` (`0xA4`/`0xA5`),
     `Autoslope` (allow on view 0, disable on view 1), `AnimationSpeed`, `AnimationNextFrame`, and
     `AnimationTrigger` (`Built` stores full 32-bit `var 0x10` per tile offset into parent town PSA
     slots `10..13` and writes `0x430` to slot 2; `TileLoop` invokes live-variable `0x7E` procedure
     and stores its folded checksum into parent town PSA slot 3)
   - local 2 `NorthAnimV8`: 2x2 animated (`Animation`, trigger `TileLoopNorth` only — single-tile
     `TileLoop` disabled) storing full 32-bit `var 0x10` per tile into parent town PSA slots `14..17`
-  - local 3 `WaterBeacon`: 1x1 `BuiltOnWater | Animation`, animated on build, for water-class
-    restoration and animation lifecycle tests
+  - local 3 `WaterBeacon`: 1x1 `BuiltOnWater | Animation | AllowUnderBridge | Autoremove`, animated
+    on build, for water-class restoration, under-bridge auto-clear, and animation lifecycle tests
 - `newgrf-objects-v7.grf` (`OBV7`, GRF v7):
-  - local 0 `CallbackV7`: 1x1 GRF v7 `SlopeCheck` querying `var 0x62` (v7 semantics) and returning
-    `0` (v7 inverted bit 10 = accept on flat, `1` = reject on slope)
+  - local 0 `CallbackV7`: 1x1 GRF v7 `SlopeCheck` requiring flat slope (`var 0x41`) and GRF v7
+    pixel-height encoding `(var 0x62(0) >> 16) & 0xFF == 8` on height-1 terrain (v8 would yield `1`),
+    returning `0` (v7 inverted bit 10 = accept) or `1` (reject)
 """
 
 from collections.abc import Mapping, Sequence
@@ -265,14 +267,20 @@ def objects_v8() -> bytes:
             0x17: b"\x01",
         },
     )
-    # Local 3: WaterBeacon (also AllowUnderBridge height 1 so it sits under a height-2 bridge).
+    # Local 3: WaterBeacon (AllowUnderBridge height 1 + Autoremove so overbuilding under a height-2
+    # bridge passes Auto clear-test, runs SlopeCheck, and reaches the bridge guard).
     _define_object(
         file,
         3,
         (b"OB8C", 0xD000, 0xD004),
         {
             0x0C: b"\x11",
-            0x10: word(FLAG_BUILT_ON_WATER | FLAG_ANIMATION | FLAG_ALLOW_UNDER_BRIDGE),
+            0x10: word(
+                FLAG_BUILT_ON_WATER
+                | FLAG_ANIMATION
+                | FLAG_ALLOW_UNDER_BRIDGE
+                | FLAG_AUTOREMOVE
+            ),
             0x11: bytes((4, 1)),
             0x12: b"\x01",
             0x13: word(TRIG_BUILT),
@@ -353,8 +361,8 @@ def objects_v8() -> bytes:
             IS_RESULT | 0x400,
         )
     )
-    # SetID 13: view 2 SlopeCheck — accept ONLY if var 0x60(0) == 3 (WaterBeacon still intact
-    # under the bridge, proving SlopeCheck fires before clear).
+    # SetID 13: view 2 north-tile SlopeCheck — accept ONLY if var 0x60(0) == 3 (WaterBeacon still
+    # intact under the bridge, proving SlopeCheck fires before clear).
     file.add(
         dsg(
             OBJECTS,
@@ -362,6 +370,18 @@ def objects_v8() -> bytes:
             [(ADD, 0x60, 0x00, 0, 0xFFFF)],
             {3: 12},
             IS_RESULT | 0x401,
+        )
+    )
+    # SetID 19: view 2 SlopeCheck dispatch by relative footprint offset `var 0x18`
+    # (`TileY(diff) << 4 | TileX(diff)`): north tile 0x00 checks WaterBeacon via SetID 13,
+    # other footprint tiles accept so the command reaches the bridge guard.
+    file.add(
+        dsg(
+            OBJECTS,
+            19,
+            [(ADD, PARAM2, None, 0, 0xFF)],
+            {0x00: 13},
+            IS_RESULT | 0x400,
         )
     )
     # SetID 14: normal views SlopeCheck — invoke 0x7E(10), accept flat slope (0), reject sloped.
@@ -378,7 +398,7 @@ def objects_v8() -> bytes:
         )
     )
     # SetID 15: SlopeCheck dispatch by view (`var 0x48`).
-    file.add(dsg(OBJECTS, 15, [(ADD, 0x48, None, 0, 0xFF)], {2: 13}, 14))
+    file.add(dsg(OBJECTS, 15, [(ADD, 0x48, None, 0, 0xFF)], {2: 19}, 14))
 
     # SetID 16: randomized colour (`0xA4` / `0xA5`).
     file.add(random_self(OBJECTS, 16, (IS_RESULT | 0xA4, IS_RESULT | 0xA5)))
@@ -548,16 +568,24 @@ def objects_v7() -> bytes:
         },
     )
     file.add(tile(OBJECTS, 0, 0x5C4))
-    # Query var 0x62 (v7 semantics), then return 0 (old-style 0xFF00 -> v7 accepts flat) or 1 (reject sloped).
+    # SetID 3: require GRF v7 pixel height encoding `(var 0x62(0) >> 16) & 0xFF == 8` on height-1
+    # terrain (GRF v8 divides by TILE_HEIGHT=8 and yields 1, which fails with 0xFF01).
+    file.add(
+        dsg(
+            OBJECTS,
+            3,
+            [(ADD, 0x62, 0x00, 16, 0xFF)],
+            {8: 0xFF00},
+            0xFF01,
+        )
+    )
+    # SetID 1: reject sloped tiles (`var 0x41 >> 8 & 0x1F != 0`), else verify v7 var 0x62 via SetID 3.
     file.add(
         dsg(
             OBJECTS,
             1,
-            [
-                (ADD, 0x62, 0x01, 0, 0xFFFFFFFF),
-                (RESULT, 0x41, None, 8, 0x1F),
-            ],
-            {0: 0xFF00},
+            [(ADD, 0x41, None, 8, 0x1F)],
+            {0: 3},
             0xFF01,
         )
     )

@@ -609,6 +609,8 @@ class Script:
     sound_ticks: bool = False
     # Optional semantic assertions run on the final save snapshot.
     check_save: "Callable[[Path], list[str]] | None" = None
+    # Intermediate saves (under `save/`) compared semantically between reference and candidate.
+    compared_saves: tuple[str, ...] = ()
     # Candidate branch witnesses required after the run: `(group, (branch, ...))`.
     witnesses: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
@@ -17334,11 +17336,11 @@ industry_list = CTRL+SHIFT+J
             click("object picker: choose view 2", 40, 220),
             at_tile(
                 click(
-                    "CallbackV8 view 2 over owned land under bridge refused",
-                    *tile_at(-3, 3),
+                    "CallbackV8 view 2 over WaterBeacon under bridge refused",
+                    *tile_at(-4, 0),
                 ),
-                198,
-                72,
+                199,
+                75,
             ),
             click("object picker: select NorthAnimV8", 184, 146),
             at_tile(
@@ -17449,6 +17451,7 @@ industry_list = CTRL+SHIFT+J
         changed_by=_object_callbacks_save,
         files=CLEAR_CONSOLE,
         check_save=lambda path: _check_object_callbacks(path),
+        compared_saves=("hq_level5.sav",),
         witnesses=(
             (
                 "object",
@@ -18732,6 +18735,11 @@ def _check_object_callbacks(save: Path) -> list[str]:
         problems.append(
             f"(195,75) expected intact MP_OBJECT (10) with bridge above, got type={mapt[under_bridge] >> 4} bridge={mapt[under_bridge] & 0x0C:#x}"
         )
+    v7_built = 81 * 256 + 198
+    if (mapt[v7_built] >> 4) != 10:
+        problems.append(
+            f"CallbackV7 (198,81) expected built MP_OBJECT (10), got {mapt[v7_built] >> 4}"
+        )
     for label, x, y, expected_wc in (
         ("canal", 72, 111, 1),
         ("river", 73, 111, 2),
@@ -18896,6 +18904,14 @@ def compare_roles(
         parts["exported_files"] = exported_file_problem(
             SCRIPTS[name].exported_files, reference, candidate
         )
+    for save_name in SCRIPTS[name].compared_saves:
+        diff = core.compare_pair(
+            {
+                "reference": reference / "save" / save_name,
+                "candidate": candidate / "save" / save_name,
+            }
+        )
+        parts[f"save/{save_name}"] = str(diff) if diff else None
     return parts
 
 
