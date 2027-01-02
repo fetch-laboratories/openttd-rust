@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The picker of houses (`town_gui.cpp`). The other windows of that file are still C++ (#1514).
+//! The picker of houses (`town_gui.cpp`). The other town windows stand in `town_gui.rs`.
 //!
 //! # Safety
 //! The statics of this module are read and written on the thread that holds the game state alone, by

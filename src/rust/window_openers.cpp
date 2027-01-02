@@ -13,7 +13,6 @@
 #include "../station_func.h"
 #include "../strings_type.h"
 #include "../textbuf_gui.h"
-#include "../town.h"
 #include "../vehicle_base.h"
 #include "../viewport_func.h"
 #include "../window_func.h"
@@ -26,14 +25,9 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
-	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
-	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
-	.show_town_directory = []() noexcept { ShowTownDirectory(); },
-	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);
 #include "abi-visit-OpenTTDWindowOpeners.hpp"

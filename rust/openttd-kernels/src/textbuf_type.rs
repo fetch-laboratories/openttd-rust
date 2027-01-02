@@ -651,12 +651,5 @@ pub unsafe extern "C" fn openttd_rust_textbuf_assign(textbuf: &mut Textbuf, text
     textbuf.assign(unsafe { text.bytes() });
 }
 
-/// `Textbuf::DeleteAll`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_textbuf_delete_all(textbuf: &mut Textbuf) {
-    textbuf.delete_all();
-}
-
 #[cfg(test)]
 pub(crate) mod tests;

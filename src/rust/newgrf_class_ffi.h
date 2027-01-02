@@ -7,7 +7,6 @@ struct StationSpec;
 struct RoadStopSpec;
 struct AirportSpec;
 struct ObjectSpec;
-extern "C" uint16_t openttd_rust_station_layout_key(uint8_t, uint8_t);
 extern "C" uint8_t openttd_rust_is_waypoint_class_abi(uint32_t);
 extern "C++" inline bool openttd_rust_is_waypoint_class(uint32_t a0) { return openttd_rust_is_waypoint_class_abi(a0) != 0; }
 template <typename T> struct RustGRFClassOps;
@@ -40,24 +39,20 @@ template <> struct RustGRFClassOps<StationSpec> {
 extern "C" {
 void openttd_rust_roadstop_class_reset();
 uint16_t openttd_rust_roadstop_class_allocate(uint32_t, uint16_t);
-void openttd_rust_roadstop_class_assign(RoadStopSpec *);
 void * openttd_rust_roadstop_class_classes();
 uint32_t openttd_rust_roadstop_class_count();
 uint32_t openttd_rust_roadstop_class_ui_count();
 uint32_t openttd_rust_roadstop_class_spec_count(uint16_t);
 const RoadStopSpec * openttd_rust_roadstop_class_spec(uint16_t, uint32_t);
-const RoadStopSpec * openttd_rust_roadstop_class_by_grf(uint32_t, uint16_t);
 }
 template <> struct RustGRFClassOps<RoadStopSpec> {
 	static constexpr auto reset = openttd_rust_roadstop_class_reset;
 	static constexpr auto allocate = openttd_rust_roadstop_class_allocate;
-	static constexpr auto assign = openttd_rust_roadstop_class_assign;
 	static constexpr auto classes = openttd_rust_roadstop_class_classes;
 	static constexpr auto count = openttd_rust_roadstop_class_count;
 	static constexpr auto ui_count = openttd_rust_roadstop_class_ui_count;
 	static constexpr auto spec_count = openttd_rust_roadstop_class_spec_count;
 	static constexpr auto spec = openttd_rust_roadstop_class_spec;
-	static constexpr auto by_grf = openttd_rust_roadstop_class_by_grf;
 };
 extern "C" {
 void openttd_rust_airport_class_reset();

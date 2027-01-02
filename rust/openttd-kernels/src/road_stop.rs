@@ -275,7 +275,6 @@ pub(crate) unsafe fn enter(
         // For normal (non drive-through) road stops
         // Check if station is busy or if there are no free bays or whether it is a articulated vehicle.
         if is_entrance_busy(stop) || !has_free_bay(stop) || v.has_articulated_part() {
-            crate::witness::hit(crate::witness::ROAD_STOP_ENTER_REFUSED);
             return false;
         }
         // SAFETY: Caller's live road owner; no service runs during these stores.
@@ -288,11 +287,6 @@ pub(crate) unsafe fn enter(
             crate::road::set_state(road, state_byte(rv_state));
             // Allocate a bay and update the road state
             let bay_nr = allocate_bay(s, stop);
-            crate::witness::hit(if bay_nr == 0 {
-                crate::witness::ROAD_STOP_ENTER_BAY0
-            } else {
-                crate::witness::ROAD_STOP_ENTER_BAY1
-            });
             let mut rv_state = u32::from(crate::road::state(road));
             sb(
                 &mut rv_state,
@@ -306,7 +300,6 @@ pub(crate) unsafe fn enter(
         set_entrance_busy(stop, true);
         return true;
     }
-    crate::witness::hit(crate::witness::ROAD_STOP_ENTER_DRIVE);
     // Vehicles entering a drive-through stop from the 'normal' side use first bay (bay 0).
     let e = entry(stop, dir_to_diag_dir(v.direction()));
     enter_entry(e, v.gcache().cached_total_length());
@@ -343,7 +336,6 @@ pub(crate) unsafe fn leave(
     road: *mut RoadState,
 ) {
     if crate::map_func::World::new(s).is_bay_road_stop_tile(tile) {
-        crate::witness::hit(crate::witness::ROAD_STOP_LEAVE_BAY);
         // SAFETY: Caller's live road owner, read before any store.
         let rv_state = unsafe { crate::road::state(road) };
         // Vehicle is leaving a road stop tile, mark bay as free
@@ -356,7 +348,6 @@ pub(crate) unsafe fn leave(
         );
         set_entrance_busy(stop, false);
     } else {
-        crate::witness::hit(crate::witness::ROAD_STOP_LEAVE_DRIVE);
         // Otherwise just leave the drive through's entry cache.
         let e = entry(stop, dir_to_diag_dir(v.direction()));
         leave_entry(s, e, v.gcache().cached_total_length());
@@ -427,7 +418,6 @@ fn rebuild_entry(s: &Services, stop: *mut RoadStop, east: bool, this: *mut Entry
             {
                 return;
             }
-            crate::witness::hit(crate::witness::ROAD_STOP_REBUILD_VEHICLE);
             // `include(vehicles, rv)`.
             if !vehicles.contains(&v) {
                 vehicles.push(v);
@@ -444,7 +434,6 @@ fn rebuild_entry(s: &Services, stop: *mut RoadStop, east: bool, this: *mut Entry
 }
 /// `entries->east.Rebuild(rs)` or `entries->west.Rebuild(rs)`.
 fn rebuild(s: &Services, stop: *mut RoadStop, east: bool) {
-    crate::witness::hit(crate::witness::ROAD_STOP_REBUILD);
     // Live shared entries of this base stop.
     rebuild_entry(s, stop, east, side(entries(stop), east));
 }
@@ -483,7 +472,6 @@ pub(crate) fn make_drive_through(s: &Services, stop: *mut RoadStop) {
         let joined = entries(rs_north);
         set_entries(stop, joined);
         if south && !entries(rs_south).is_null() {
-            crate::witness::hit(crate::witness::ROAD_STOP_MAKE_MERGE);
             // There more southern tiles too, they must 'join' us too
             set_status(rs_south, status(rs_south).reset(StatusFlag::BaseEntry));
             let southern = entries(rs_south);
@@ -510,17 +498,13 @@ pub(crate) fn make_drive_through(s: &Services, stop: *mut RoadStop) {
                 added = added.wrapping_add(1);
                 south_tile = south_tile + offset;
             }
-        } else {
-            crate::witness::hit(crate::witness::ROAD_STOP_MAKE_JOIN);
         }
     } else if south && !entries(rs_south).is_null() {
-        crate::witness::hit(crate::witness::ROAD_STOP_MAKE_PARENT);
         // There is one to the south, but not to the north... so we become 'parent'
         set_entries(stop, entries(rs_south));
         set_status(stop, status(stop).set(StatusFlag::BaseEntry));
         set_status(rs_south, status(rs_south).reset(StatusFlag::BaseEntry));
     } else {
-        crate::witness::hit(crate::witness::ROAD_STOP_MAKE_ALONE);
         // We are the only... so we are automatically the master
         set_entries(stop, Box::into_raw(Box::default()));
         set_status(stop, status(stop).set(StatusFlag::BaseEntry));
@@ -564,7 +548,6 @@ pub(crate) fn clear_drive_through(s: &Services, stop: *mut RoadStop) {
     if north {
         // There is a tile to the north, so we can't clear ourselves.
         if south {
-            crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_SPLIT);
             // There are more southern tiles too, they must be split;
             // first make the new southern 'base'
             set_status(rs_south, status(rs_south).set(StatusFlag::BaseEntry));
@@ -601,17 +584,14 @@ pub(crate) fn clear_drive_through(s: &Services, stop: *mut RoadStop) {
             rebuild(s, rs_north, true);
             rebuild(s, rs_north, false);
         } else {
-            crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_TAIL);
             // Only we left, so simple update the length.
             sub_length(entries(rs_north), TILE_UNITS);
         }
     } else if south {
-        crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_HEAD);
         // There is only something to the south. Hand over the base entry
         set_status(rs_south, status(rs_south).set(StatusFlag::BaseEntry));
         sub_length(entries(rs_south), TILE_UNITS);
     } else {
-        crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_LAST);
         // We were the last
         // SAFETY: This sole stop of its line owns the entries.
         unsafe { drop(Box::from_raw(entries(stop))) };
@@ -628,7 +608,6 @@ fn check_integrity(s: &Services, stop: *mut RoadStop, dir: DiagDirection) {
     if !status(stop).test(StatusFlag::BaseEntry) {
         return;
     }
-    crate::witness::hit(crate::witness::ROAD_STOP_INTEGRITY);
     let xy = xy(stop);
     // The tile 'before' the road stop must not be part of this 'line'
     let world = World::new(s);
@@ -664,21 +643,6 @@ pub(crate) unsafe fn enter_by_tile(
         enter(s, at(s, tile), v, road)
     }
 }
-/// `RoadStop::GetByTile(v->tile, GetRoadStopType(v->tile))->Leave(v)`.
-/// # Safety
-/// Live serialized shared table, front road vehicle and its owner.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_stop_leave(
-    s: *const Services,
-    v: VehicleRef,
-    road: *mut RoadState,
-) {
-    // SAFETY: Caller's contract; the road stop table's vehicle table is static.
-    unsafe {
-        let s = &*s;
-        leave_vehicle(s, v, road);
-    }
-}
 /// `CheckCaches`' strict checking of the road stop cache entries.
 pub(crate) fn check_caches(s: &Services) {
     for rs in ROADSTOP_POOL.iter() {
@@ -701,7 +665,6 @@ pub(crate) fn after_load_road_stops(s: &Services) {
     }
     for rs in ROADSTOP_POOL.iter() {
         if status(rs).test(StatusFlag::BaseEntry) {
-            crate::witness::hit(crate::witness::ROAD_STOP_AFTER_LOAD);
             rebuild(s, rs, true);
             rebuild(s, rs, false);
         }

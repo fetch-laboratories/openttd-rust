@@ -21,17 +21,9 @@
 
 static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference is displayed as 50m.
 
-/** Zoom the viewport of a window in or out (viewport_func.rs). */
-inline bool DoZoomInOutWindow(ZoomStateChange how, Window *w) { return openttd_rust_do_zoom_in_out_window(how, w) != 0; }
-
 inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
 
 inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
-
-
-struct Town;
-
-inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }
 
 #endif /* VIEWPORT_FUNC_H */

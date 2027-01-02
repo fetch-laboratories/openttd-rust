@@ -1328,10 +1328,8 @@ impl MovementServices {
             {
                 /* Attempt to allocate a parking bay in a road stop */
                 if unsafe { crate::road_stop::enter_by_tile(self.shared(), tile, v, rv) } {
-                    w::hit(w::MOVE_ROAD_STOP_ADMIT);
                     return VehicleEnterTileStates::from_base(0);
                 }
-                w::hit(w::MOVE_ROAD_STOP_REFUSE);
                 return VehicleEnterTileStates::from_element(VehicleEnterTileState::CannotEnter);
             }
         }
@@ -1640,18 +1638,6 @@ impl MovementServices {
             _ => crate::services_assert::not_reached(),
         }
     }
-}
-/// # Safety
-/// As [`MovementServices::vehicle_enter_tile`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_enter(
-    s: *const MovementServices,
-    v: VehicleRef,
-    tile: u32,
-    x: i32,
-    y: i32,
-) -> u8 {
-    unsafe { (*s).vehicle_enter_tile(v, TileIndex::from_base(tile), x, y) }.base()
 }
 
 /// Resolve the native immutable movement registry. Production callers hold the

@@ -48,30 +48,6 @@ inline StationType GetStationType(Tile t)
 }
 
 /**
- * Get the station graphics of this tile
- * @param t the tile to query
- * @pre IsTileType(t, MP_STATION)
- * @return the station graphics
- */
-inline StationGfx GetStationGfx(Tile t)
-{
-	assert(IsTileType(t, MP_STATION));
-	return t.m5();
-}
-
-/**
- * Set the station graphics of this tile
- * @param t the tile to update
- * @param gfx the new graphics
- * @pre IsTileType(t, MP_STATION)
- */
-inline void SetStationGfx(Tile t, StationGfx gfx)
-{
-	assert(IsTileType(t, MP_STATION));
-	t.m5() = gfx;
-}
-
-/**
  * Is this station tile a rail station?
  * @param t the tile to get the information from
  * @pre IsTileType(t, MP_STATION)
@@ -193,16 +169,6 @@ inline bool IsRoadWaypoint(Tile t)
 }
 
 /**
- * Is this tile a station tile and a road waypoint?
- * @param t the tile to get the information from
- * @return true if and only if the tile is a road waypoint
- */
-inline bool IsRoadWaypointTile(Tile t)
-{
-	return IsTileType(t, MP_STATION) && IsRoadWaypoint(t);
-}
-
-/**
  * Is the station at \a t a road station?
  * @param t Tile to check
  * @pre IsTileType(t, MP_STATION)
@@ -244,40 +210,6 @@ inline bool IsAnyRoadStop(Tile t)
 inline bool IsAnyRoadStopTile(Tile t)
 {
 	return IsTileType(t, MP_STATION) && IsAnyRoadStop(t);
-}
-
-/**
- * Is tile \a t a bay (non-drive through) road stop station?
- * @param t Tile to check
- * @return \c true if the tile is a station tile and a bay road stop
- */
-inline bool IsBayRoadStopTile(Tile t)
-{
-	return IsStationRoadStopTile(t) && GetStationGfx(t) < GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET;
-}
-
-/**
- * Is tile \a t a drive through road stop station or waypoint?
- * @param t Tile to check
- * @return \c true if the tile is a station tile and a drive through road stop or road waypoint
- */
-inline bool IsDriveThroughStopTile(Tile t)
-{
-	return IsAnyRoadStopTile(t) && GetStationGfx(t) >= GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET;
-}
-
-StationGfx GetTranslatedAirportTileID(StationGfx gfx);
-
-/**
- * Get the station graphics of this airport tile
- * @param t the tile to query
- * @pre IsAirport(t)
- * @return the station graphics
- */
-inline StationGfx GetAirportGfx(Tile t)
-{
-	assert(IsAirport(t));
-	return GetTranslatedAirportTileID(GetStationGfx(t));
 }
 
 /**
@@ -342,54 +274,6 @@ inline void SetRailStationReservation(Tile t, bool b)
 {
 	assert(HasStationRail(t));
 	AssignBit(t.m6(), 2, b);
-}
-
-/**
- * Set the custom station spec for this tile.
- * @param t Tile to set the stationspec of.
- * @param specindex The new spec.
- * @pre HasStationTileRail(t)
- */
-inline void SetCustomStationSpecIndex(Tile t, uint8_t specindex)
-{
-	assert(HasStationTileRail(t));
-	t.m4() = specindex;
-}
-
-/**
- * Get the custom station spec for this tile.
- * @param t Tile to query
- * @pre HasStationTileRail(t)
- * @return The custom station spec of this tile.
- */
-inline uint GetCustomStationSpecIndex(Tile t)
-{
-	assert(HasStationTileRail(t));
-	return t.m4();
-}
-
-/**
- * Set the custom road stop spec for this tile.
- * @param t Tile to set the stationspec of.
- * @param specindex The new spec.
- * @pre IsAnyRoadStopTile(t)
- */
-inline void SetCustomRoadStopSpecIndex(Tile t, uint8_t specindex)
-{
-	assert(IsAnyRoadStopTile(t));
-	SB(t.m8(), 0, 6, specindex);
-}
-
-/**
- * Get the custom road stop spec for this tile.
- * @param t Tile to query
- * @pre IsAnyRoadStopTile(t)
- * @return The custom station spec of this tile.
- */
-inline uint GetCustomRoadStopSpecIndex(Tile t)
-{
-	assert(IsAnyRoadStopTile(t));
-	return GB(t.m8(), 0, 6);
 }
 
 /**

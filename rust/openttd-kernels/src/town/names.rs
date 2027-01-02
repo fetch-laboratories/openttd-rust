@@ -118,10 +118,37 @@ fn append_town_name(
     Ok(())
 }
 /// `townname.cpp::GetTownName`: get the town name for the given parameters and parts.
-fn get_town_name(par: &TownNameParams, townnameparts: u32) -> Vec<u8> {
+#[must_use]
+pub fn get_town_name(par: &TownNameParams, townnameparts: u32) -> Vec<u8> {
     let mut result = Vec::new();
     uncaught(append_town_name(&mut result, par, townnameparts));
     result
+}
+
+/// `GenerateTownName(_interactive_random, &townnameparts)`.
+#[must_use]
+#[expect(
+    unsafe_code,
+    reason = "draws from _interactive_random under the game-state mutex"
+)]
+pub fn generate_town_name_interactive() -> Option<u32> {
+    let mut parts = 0;
+    let params = TownNameParams::new(
+        crate::settings_type::settings_game()
+            .game_creation
+            .town_name
+            .get(),
+    );
+    // SAFETY: Live interactive randomizer, call-local result and params, null scratch set.
+    unsafe {
+        generate_town_name(
+            crate::random_func::interactive_random_stream(),
+            &raw mut parts,
+            &raw const params,
+            std::ptr::null_mut(),
+        )
+    }
+    .then_some(parts)
 }
 /// `townname.cpp::GetTownName`: fills `builder` with the generated name of the given town.
 /// # Safety
@@ -155,24 +182,6 @@ pub(super) unsafe fn get_town_name_of(t: *const Town) -> Vec<u8> {
 pub unsafe extern "C" fn openttd_rust_get_town_name(t: *const Town, result: *mut std::ffi::c_void) {
     // SAFETY: This function's contract.
     unsafe { crate::string_services::append(result, &get_town_name_of(t)) };
-}
-
-/// `GetTownName(par, townnameparts)` for C++: append the name to `result`, a `std::string`.
-///
-/// # Safety
-/// `par` is readable and `result` a live `std::string`.
-#[expect(
-    unsafe_code,
-    reason = "an export over the caller's parameters and result"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_town_name_with_params(
-    par: *const TownNameParams,
-    townnameparts: u32,
-    result: *mut std::ffi::c_void,
-) {
-    // SAFETY: This function's contract.
-    unsafe { crate::string_services::append(result, &get_town_name(&*par, townnameparts)) };
 }
 
 /// Verifies the town name is valid and unique (`townname.cpp::VerifyTownName`).

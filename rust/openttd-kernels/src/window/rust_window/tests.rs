@@ -32,7 +32,7 @@ use crate::window_func::{
     hide_vital_windows, invalidate_window_classes_data, invalidate_window_data, set_window_dirty,
 };
 use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef, openttd_rust_window_destroy};
-use crate::window_openers::show_town_directory;
+use crate::window_openers::show_ai_config_window;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use std::cell::{Cell, RefCell};
 
@@ -192,7 +192,7 @@ fn a_closure_refuses_each_way_into_a_window() {
         ("a child", &|| w.close_child_window_by_id(cls, NUMBER)),
         ("placing an object", &reset_object_to_place),
         ("focus", &|| set_focused_window(None)),
-        ("a window of C++", &show_town_directory),
+        ("a window of C++", &show_ai_config_window),
         ("a new window", &|| {
             ListWindow::open(Vec::new());
         }),

@@ -83,8 +83,9 @@ pub(crate) unsafe fn set_snow_line(support: &Support, snow_line: *mut SnowLine) 
 }
 
 /// `GetSnowLine`: get the current snow line, either variable or static.
+#[must_use]
 #[expect(unsafe_code, reason = "reads the live variable snow line")]
-pub(crate) fn get_snow_line() -> u8 {
+pub fn get_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
         return settings_game().game_creation.snow_line_height.get();
@@ -111,8 +112,9 @@ pub(crate) fn highest_snow_line() -> u8 {
 }
 
 /// `LowestSnowLine`: get the lowest possible snow line height, either variable or static.
+#[must_use]
 #[expect(unsafe_code, reason = "reads the live variable snow line")]
-pub(crate) fn lowest_snow_line() -> u8 {
+pub fn lowest_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
         settings_game().game_creation.snow_line_height.get()

@@ -100,12 +100,6 @@ using IndustryTileLayout = std::vector<IndustryTileLayoutTile>;
 const IndustrySpec *GetIndustrySpec(IndustryType thistype);    ///< Array of industries data
 const IndustryTileSpec *GetIndustryTileSpec(IndustryGfx gfx);  ///< Array of industry tiles data
 
-/* industry_gui.rs of the core */
-extern "C" {
-/* Industry types sorted alphabetically by name: Rust's static, read in place. */
-extern std::array<IndustryType, NUM_INDUSTRYTYPES> _sorted_industry_types;
-}
-
 /**
  * Do industry gfx ID translation for NewGRFs.
  * @param gfx the type to get the override for.

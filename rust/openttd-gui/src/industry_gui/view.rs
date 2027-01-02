@@ -8,6 +8,7 @@
 //! The window of one industry (`view_industry`).
 
 use crate::graph_gui::show_industry_production_graph;
+use crate::industry_gui::show_industry_cargoes_window;
 use crate::misc_gui::show_query_string;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_core::strings_type::TextDirection;
@@ -26,8 +27,7 @@ use openttd_kernels::gui_api::{
     get_largest_cargo_icon_size, get_sprite_size, get_string, gui_zoom, is_inside_bs,
     is_newgrf_inspectable, networking, new_window, parse_integer_clamped, round_div_su,
     scroll_main_window_to_tile, scroll_window_to_tile, setting_button_size, settings_client,
-    setup_prod, show_industry_cargoes_window, to_percent8, update_industry_production,
-    using_wallclock_units, widget_dimensions,
+    setup_prod, to_percent8, update_industry_production, using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryID;
 use openttd_kernels::language::current_text_dir;

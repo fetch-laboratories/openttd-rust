@@ -41,8 +41,6 @@ public:
 	Source(SourceID id, SourceType type) : id(id), type(type) {}
 
 	constexpr CompanyID ToCompanyID() const { assert(this->type == SourceType::Headquarters); return static_cast<CompanyID>(this->id); }
-	constexpr IndustryID ToIndustryID() const { assert(this->type == SourceType::Industry); return static_cast<IndustryID>(this->id); }
-	constexpr TownID ToTownID() const { assert(this->type == SourceType::Town); return static_cast<TownID>(this->id); }
 
 	constexpr void MakeInvalid() { this->id = Source::Invalid; }
 	constexpr void SetIndex(SourceID index) { this->id = index; }
@@ -50,8 +48,6 @@ public:
 
 	constexpr bool IsValid() const noexcept { return this->id != Source::Invalid; }
 	auto operator<=>(const Source &source) const = default;
-
-	StringID GetFormat() const;
 };
 
 #endif /* SOURCE_TYPE_H */

@@ -18,7 +18,6 @@
 #include "story_type.h"
 #include "company_type.h"
 #include "industry_type.h"
-#include "rust/viewport_ffi.h"
 
 struct Window;
 
@@ -27,23 +26,5 @@ struct Window;
 /* genworld_gui.rs */
 extern "C" void openttd_rust_show_heightmap_load();
 inline void ShowHeightmapLoad() { openttd_rust_show_heightmap_load(); }
-
-/* town_gui.cpp */
-void ShowTownDirectory();
-void ShowFoundTownWindow();
-
-/* industry_gui.cpp */
-void ShowIndustryCargoesWindow(IndustryType id);
-
-/* subsidy_gui.cpp */
-void ShowSubsidiesList();
-
-/* viewport_gui.rs */
-
-/**
- * Show a new Extra Viewport window.
- * @param tile Tile to center the view on. INVALID_TILE means to use the center of main viewport.
- */
-inline void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE) { openttd_rust_show_extra_viewport_window(tile.base()); }
 
 #endif /* GUI_H */

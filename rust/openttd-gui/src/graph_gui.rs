@@ -2845,7 +2845,7 @@ pub(crate) static TOWN_CARGO_GRAPH_DESC: RustWindowDesc = RustWindowDesc::new(
 );
 
 /// `ShowTownCargoGraph`.
-fn show_town_cargo_graph(window_number: WindowNumber) {
+pub(crate) fn show_town_cargo_graph(window_number: WindowNumber) {
     allocate_window_desc_front(&TOWN_CARGO_GRAPH_DESC, window_number, TownCargoGraph::open);
 }
 
@@ -2938,11 +2938,4 @@ pub(crate) fn initialize_graph_gui() {
     LEGEND_EXCLUDED_COMPANIES.put(CompanyMask::EMPTY);
     PAYMENT_RATES_EXCLUDED.put(CargoTypes::default());
     INDUSTRY_EXCLUDED.put(CargoTypes::default());
-}
-
-/// `ShowTownCargoGraph`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_town_cargo_graph(window_number: i32) {
-    show_town_cargo_graph(WindowNumber::from_base(window_number));
 }

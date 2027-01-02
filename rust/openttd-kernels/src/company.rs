@@ -1071,14 +1071,10 @@ pub(crate) fn get_available_money(f: &FinanceServices, company: CompanyID) -> i6
     read_field!(c.finances(), money)
 }
 
-/// `GetAvailableMoney`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_available_money(s: &Services, company: CompanyID) -> i64 {
-    get_available_money(s.finance, company)
+/// `GetAvailableMoney`, for the windows.
+#[must_use]
+pub fn available_money(company: CompanyID) -> i64 {
+    get_available_money(crate::command_post::company().finance, company)
 }
 
 /// Expenses types whose cost is income: `EXPENSES_TRAIN_REVENUE` to `EXPENSES_SHIP_REVENUE`.

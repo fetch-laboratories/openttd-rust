@@ -88,11 +88,6 @@ void BaseStation::PostDestructor(size_t)
 }
 
 
-bool StationRect::IsEmpty() const
-{
-	return openttd_rust_station_rect_empty(reinterpret_cast<const OpenTTDStationRect *>(this));
-}
-
 CommandCost StationRect::BeforeAddTile(TileIndex tile, StationRectMode mode)
 {
 	if (openttd_rust_station_rect_before_add_tile(reinterpret_cast<OpenTTDStationRect *>(this), tile.base(), mode, &GetRustStationCatchmentServices())) return CommandCost();

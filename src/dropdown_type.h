@@ -23,7 +23,6 @@ extern "C" {
 /* The items of a list are given up to Rust. */
 void OPENTTD_RUST_CALL openttd_rust_show_drop_down_list(OpenTTDWindow *w, const OpenTTDDropDownItems *items, int32_t selected, int32_t button, uint32_t width, uint8_t options);
 void OPENTTD_RUST_CALL openttd_rust_show_drop_down_list_at(OpenTTDWindow *w, const OpenTTDDropDownItems *items, int32_t selected, int32_t button, const Rect *wi_rect, uint8_t wi_colour, uint8_t options);
-void OPENTTD_RUST_CALL openttd_rust_show_drop_down_menu(OpenTTDWindow *w, const OpenTTDDropDownMenu *menu);
 }
 
 /**

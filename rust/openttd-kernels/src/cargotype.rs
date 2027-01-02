@@ -186,7 +186,7 @@ pub fn cargo_spec_get(index: CargoType) -> CargoSpecRef {
 
 /// `CargoSpec::Iterate`: each valid spec in cargo order. Each slot is looked up and tested
 /// with `IsValid` as the iteration advances, as `Iterator::ValidateIndex` does.
-pub(crate) fn iterate() -> impl Iterator<Item = CargoSpecRef> {
+pub fn iterate() -> impl Iterator<Item = CargoSpecRef> {
     (0..CargoType::NUM_CARGO.base())
         .map(|index| cargo_spec_get(CargoType::from_base(index)))
         .filter(|cs| cs.is_valid())
@@ -305,11 +305,6 @@ impl CargoSpecRef {
         read_field!(self.0, town_acceptance_effect)
     }
 
-    /// `CargoSpec::town_production_effect`: the effect on town cargo production.
-    pub(crate) fn town_production_effect(self) -> TownProductionEffect {
-        read_field!(self.0, town_production_effect)
-    }
-
     /// `CargoSpec::town_production_multiplier`: town production multiplier, if commanded by
     /// `TownProductionEffect`.
     pub(crate) fn town_production_multiplier(self) -> u16 {
@@ -410,11 +405,6 @@ impl CargoSpecRef {
         write_field!(self.0, town_acceptance_effect, town_acceptance_effect);
     }
 
-    /// Store `CargoSpec::town_production_effect`.
-    pub(crate) fn set_town_production_effect(self, town_production_effect: TownProductionEffect) {
-        write_field!(self.0, town_production_effect, town_production_effect);
-    }
-
     /// Store `CargoSpec::town_production_multiplier`.
     pub(crate) fn set_town_production_multiplier(self, town_production_multiplier: u16) {
         write_field!(
@@ -468,6 +458,10 @@ impl CargoSpecRef {
 impl CargoSpecRef {
     record_accessors! {
         self => self.0;
+        /// `CargoSpec::town_production_effect`: the effect on town cargo production.
+        @public get town_production_effect: TownProductionEffect;
+        /// Store `CargoSpec::town_production_effect`.
+        set town_production_effect, set_town_production_effect: TownProductionEffect;
         /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to
         /// resolve an action123 chain).
         both sprite, set_sprite: SpriteID;
@@ -506,20 +500,6 @@ pub fn get_largest_cargo_icon_size() -> Dimension {
         size = maxdim(size, icon);
     }
     size
-}
-
-/// `CargoSpec::GetCargoIcon`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_icon(cs: *const CargoSpec) -> SpriteID {
-    CargoSpecRef::of(cs).get_cargo_icon()
-}
-
-/// `GetLargestCargoIconSize`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_largest_cargo_icon_size(size: &mut Dimension) {
-    *size = get_largest_cargo_icon_size();
 }
 
 /// `IsCargoInClass`: does cargo `cargo` have cargo class `cc`?

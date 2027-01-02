@@ -6,14 +6,16 @@
  */
 
 //! GUIs related to industries (`industry_gui.cpp`): the window that funds or builds them, that of
-//! one industry, and the directory. The window of the industry chains is still C++. The texts of
-//! `NewGRF` callbacks, the types sorted by name and what the scenario editor does to all industries
-//! stand in `industry_gui.rs` of the core.
+//! one industry, the directory, and the industry chain window. The texts of `NewGRF` callbacks,
+//! the types sorted by name, the displayed industry set for the smallmap, and what the scenario
+//! editor does to all industries stand in `industry_gui.rs` of the core.
 
+mod chain;
 mod directory;
 mod funding;
 mod view;
 
+pub(crate) use chain::{INDUSTRY_CARGOES_DESC, show_industry_cargoes_window};
 pub(crate) use directory::{INDUSTRY_DIRECTORY_DESC, show_industry_directory};
 pub(crate) use funding::{BUILD_INDUSTRY_DESC, show_build_industry_window};
 pub(crate) use view::{INDUSTRY_VIEW_DESC, show_industry_view_window};

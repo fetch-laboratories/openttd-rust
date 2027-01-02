@@ -29,6 +29,4 @@
 #include "environment_services.h"
 #include "../base_station_base.h"
 #include "../station_map.h"
-#include "roadstop_resolver_ffi.h"
-#include "station_association_ffi.h"
 #endif /* RUST_SERVICES_STATION_H */

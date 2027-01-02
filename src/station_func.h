@@ -23,14 +23,4 @@
 
 void ClearAllStationCachedNames();
 
-CargoArray GetProductionAroundTiles(TileIndex tile, int w, int h, int rad);
-CargoArray GetAcceptanceAroundTiles(TileIndex tile, int w, int h, int rad, CargoTypes *always_accepted = nullptr);
-
-CargoTypes GetAcceptanceMask(const Station *st);
-
-
-void UpdateStationDockingTiles(Station *st);
-
-void UpdateAirportsNoise();
-
 #endif /* STATION_FUNC_H */

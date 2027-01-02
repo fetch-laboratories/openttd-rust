@@ -386,13 +386,6 @@ pub extern "C" fn openttd_rust_change_sound_set(index: i32) {
     change_sound_set(index);
 }
 
-/// `SndClickBeep`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_snd_click_beep() {
-    snd_click_beep();
-}
-
 /// `SndPlayFx`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]

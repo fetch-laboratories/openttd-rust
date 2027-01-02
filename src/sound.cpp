@@ -19,7 +19,6 @@
 
 extern "C" {
 	void openttd_rust_change_sound_set(int32_t);
-	void openttd_rust_snd_click_beep();
 	void openttd_rust_snd_play_fx(uint16_t);
 	void openttd_rust_snd_play_tile_fx(const OpenTTDSharedServices *, uint16_t, uint32_t);
 	size_t openttd_rust_sound_pool_allocated_memory();
@@ -39,4 +38,3 @@ void ChangeSoundSet(int index) { openttd_rust_change_sound_set(index); }
 
 void SndPlayTileFx(SoundID sound, TileIndex tile) { openttd_rust_snd_play_tile_fx(&GetRustSharedServices(), sound, tile.base()); }
 void SndPlayFx(SoundID sound) { openttd_rust_snd_play_fx(sound); }
-void SndClickBeep() { openttd_rust_snd_click_beep(); }
