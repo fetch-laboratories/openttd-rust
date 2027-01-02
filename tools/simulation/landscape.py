@@ -207,7 +207,9 @@ def _prepare_oilrig_animate(scenario: Scenario, job: core.Job) -> Scenario:
         _put_tile(data, chunks, "M3LO", tile, 0)
         _put_tile(data, chunks, "M3HI", tile, 0)
         _put_tile(data, chunks, "MAP5", tile, GFX_OILRIG_1)
-        _put_tile(data, chunks, "MAPE", tile, ANIM_ANIMATED if tile == OILRIG_TOP else 0)
+        _put_tile(
+            data, chunks, "MAPE", tile, ANIM_ANIMATED if tile == OILRIG_TOP else 0
+        )
         _put_tile(data, chunks, "MAP7", tile, 0)
     # Clear existing ANIT tile states and mark OILRIG_TOP + 2 object survivors as Animated (3).
     existing = savegame.rows(chunks, "ANIT")[0]["tiles"]

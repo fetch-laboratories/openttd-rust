@@ -17204,9 +17204,7 @@ industry_list = CTRL+SHIFT+J
             ),
             # 9. Void-tile terraform refusal at edge (0, 0) with freeform_edges=true.
             key("landscaping: raise land at void edge", "w"),
-            at_tile(
-                click("raise void corner (0,0) refused", *corner_at(-1, -1)), 1, 1
-            ),
+            at_tile(click("raise void corner (0,0) refused", *corner_at(-1, -1)), 1, 1),
             # 10. GUI clear refusal on vehicle-occupied road tile (70, 115).
             key("landscaping: demolish vehicle-occupied tile", "d"),
             at_tile(
@@ -17267,7 +17265,9 @@ industry_list = CTRL+SHIFT+J
         },
         files=CLEAR_CONSOLE,
         check_save=lambda path: _check_landscape_limits(path),
-        witnesses=(("landscape_cmd", ("recursive", "two_pass", "indirect", "partial")),),
+        witnesses=(
+            ("landscape_cmd", ("recursive", "two_pass", "indirect", "partial")),
+        ),
     ),
     # Object NewGRF callbacks (GRF v8 + v7), parent town PSA write/readonly + per-tile var 0x10
     # animation RNG words, autoslope allow/disable, level-5 HQ relocation + Land Area Info + Bus
@@ -17285,7 +17285,9 @@ industry_list = CTRL+SHIFT+J
             click("lower (195,75) NE", *corner_at(0, 1)),
             click("lower (195,75) SW", *corner_at(1, 0)),
             click("lower (195,75) SE", *corner_at(1, 1)),
-            key("landscaping: raise outer bridge abutments at (193,75) & (197,75)", "w"),
+            key(
+                "landscaping: raise outer bridge abutments at (193,75) & (197,75)", "w"
+            ),
             click("raise abutment (193,75)", *corner_at(-2, 0)),
             click("raise abutment (193,76)", *corner_at(-2, 1)),
             click("raise abutment (198,75)", *corner_at(3, 0)),
@@ -17305,7 +17307,10 @@ industry_list = CTRL+SHIFT+J
             key("open object picker", "p"),
             click("object picker: select WaterBeacon for under-bridge", 252, 146),
             at_tile(
-                click("place WaterBeacon under height-2 bridge at (195,75)", *tile_at(-3, 3)),
+                click(
+                    "place WaterBeacon under height-2 bridge at (195,75)",
+                    *tile_at(-3, 3),
+                ),
                 198,
                 72,
             ),
@@ -17411,9 +17416,7 @@ industry_list = CTRL+SHIFT+J
             key("open object picker for WaterBeacon", "p"),
             click("object picker: switch back to Test objects class", 67, 64),
             click("object picker: select WaterBeacon", 252, 146),
-            at_tile(
-                click("WaterBeacon on canal (72,111)", *tile_at(-3, 3)), 75, 108
-            ),
+            at_tile(click("WaterBeacon on canal (72,111)", *tile_at(-3, 3)), 75, 108),
             click("WaterBeacon on river (73,111)", *tile_at(-2, 3)),
             at_tile(click("WaterBeacon on sea (4,4)", *tile_at(-3, 3)), 7, 1),
             key("close object picker", "delete"),
@@ -17526,9 +17529,7 @@ industry_list = CTRL+SHIFT+J
             click("cheats: close", 6, 28),
             choose("towns menu: open house picker", (MENUS["towns"], 11), 38),
             click("house picker: allow replace", 74, 253),
-            at_tile(
-                click("house-replace at (192,16)", *tile_at(-3, 3)), 195, 13
-            ),
+            at_tile(click("house-replace at (192,16)", *tile_at(-3, 3)), 195, 13),
             key("close house picker", "delete"),
             key("open landscaping to demolish house & industry", "l"),
             key("landscaping: demolish house & industry", "d"),
@@ -18781,9 +18782,7 @@ def _check_animation_lifecycle(save: Path) -> list[str]:
             {dock_tile, ANIM_OBJ_C1} if expect_c1_alive else set()
         )
         if set(anit) != expected_set or len(anit) != len(expected_set):
-            problems.append(
-                f"{label}: ANIT {anit} expected set {sorted(expected_set)}"
-            )
+            problems.append(f"{label}: ANIT {anit} expected set {sorted(expected_set)}")
         for survivor in (indy_kept, *ANIM_SURVIVORS):
             if (mape[survivor] & 3) != ANIM_ANIMATED or anit.count(survivor) != 1:
                 problems.append(

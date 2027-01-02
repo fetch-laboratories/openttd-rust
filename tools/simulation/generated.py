@@ -396,7 +396,7 @@ def _check_heightmap_climate_step(name: str, chunks: savegame.Chunks) -> None:
 
 def _check_heightmap_rot_step(name: str, chunks: savegame.Chunks) -> bytes:
     maps = savegame.rows(chunks, "MAPS")[0]
-    maph = chunks["MAPH"]["raw"]
+    maph = bytes(chunks["MAPH"]["raw"])
     if (maps["dim_x"], maps["dim_y"]) != (64, 128):
         raise RuntimeError(f"{name}: expected 64x128, got {maps}")
     if len(set(maph)) < 2:
@@ -426,9 +426,7 @@ def _check_heightmap_reference_steps(save_dir: Path, step_names: list[str]) -> N
                 )
     for aspect in ("wide", "tall"):
         if rot_heights[f"rot-{aspect}-0-0"] == rot_heights[f"rot-{aspect}-1-0"]:
-            raise RuntimeError(
-                f"64x128 {aspect} CCW and CW heightmaps did not differ"
-            )
+            raise RuntimeError(f"64x128 {aspect} CCW and CW heightmaps did not differ")
 
 
 def _check_heightmap_worlds(
@@ -562,17 +560,11 @@ def _install_heightmap_worlds(run_dir: Path) -> None:
     write_heightmaps(hm_dir)
     w, h = 64, 64
     pixels = b"".join(
-        bytes(
-            v
-            for x in range(w)
-            for v in (_mountain_height_pixel(x, y, w, h),) * 3
-        )
+        bytes(v for x in range(w) for v in (_mountain_height_pixel(x, y, w, h),) * 3)
         for y in range(h)
     )
     header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
-    header += struct.pack(
-        "<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pixels), 0, 0, 0, 0
-    )
+    header += struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pixels), 0, 0, 0, 0)
     (hm_dir / "mountain.bmp").write_bytes(header + pixels)
     (hm_dir / "corrupt.bmp").write_bytes(b"BM" + b"\0" * 18)
 

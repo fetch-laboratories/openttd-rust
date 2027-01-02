@@ -38,7 +38,16 @@ from .newgrf_drawing import (
     md5sum,
     texts,
 )
-from .newgrf_loading import Real, change, dword, grf, grf_property, info, sprite_binding, word
+from .newgrf_loading import (
+    Real,
+    change,
+    dword,
+    grf,
+    grf_property,
+    info,
+    sprite_binding,
+    word,
+)
 from .newgrf_pickers import BADGES, OBJECTS, badge_list, tile
 
 GRFID_V8 = b"OBV8"
@@ -166,9 +175,8 @@ def parent_dsg(
 
 def random_self(feature: int, setid: int, groups: Sequence[int]) -> bytes:
     """Action 2 self-scope RandomizedSpriteGroup (`0x80`, triggers=0, lowest_randbit=0)."""
-    return (
-        bytes((2, feature, setid, 0x80, 0, 0, len(groups)))
-        + b"".join(word(g) for g in groups)
+    return bytes((2, feature, setid, 0x80, 0, 0, len(groups))) + b"".join(
+        word(g) for g in groups
     )
 
 
@@ -197,7 +205,11 @@ def _badges(file: File) -> None:
     file.add(change(BADGES, 0, len(BADGE_ROWS), [(0x08, table)]))
     for local, (_, name) in enumerate(BADGE_ROWS):
         file.add(bytes((4, BADGES, 0x7F, 1, local)) + name + b"\0")
-    file.add(bytes((1, BADGES, 1, 1)), Real(0x2F, 9, 8), bytes((2, BADGES, 0, 1, 0)) + word(0))
+    file.add(
+        bytes((1, BADGES, 1, 1)),
+        Real(0x2F, 9, 8),
+        bytes((2, BADGES, 0, 1, 0)) + word(0),
+    )
     file.add(sprite_binding(BADGES, [1], [], 0))
 
 
@@ -549,9 +561,7 @@ def objects_v7() -> bytes:
             0xFF01,
         )
     )
-    file.add(
-        dsg(OBJECTS, 2, [(ADD, CALLBACK, None, 0, 0xFFFF)], {CB_SLOPE: 1}, 0)
-    )
+    file.add(dsg(OBJECTS, 2, [(ADD, CALLBACK, None, 0, 0xFFFF)], {CB_SLOPE: 1}, 0))
     file.add(sprite_binding(OBJECTS, [0], [], 2))
     return grf(file.actions, 2)
 
