@@ -18,7 +18,7 @@ use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::station_base::GoodsEntry;
-use crate::station_service::{Links, World};
+use crate::station_service::Links;
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -632,7 +632,6 @@ fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: Stati
 )]
 pub(crate) unsafe fn link_graph_job_destruct(
     links: &Links,
-    stations: &World,
     job: *mut crate::linkgraph::job::LinkGraphJob,
 ) {
     /* If the job has been aborted, the job state is invalid.
@@ -643,13 +642,13 @@ pub(crate) unsafe fn link_graph_job_destruct(
     let graph_index = crate::linkgraph::job::LinkGraphJob::link_graph_index(job);
 
     // Link graph has been merged into another one.
-    let lg = links.graphs.get(graph_index);
+    let lg = crate::linkgraph::live::get_if_valid(graph_index);
     if lg.is_null() {
         return;
     }
 
     // SAFETY: The caller's contract; `lg` is the job's live graph.
-    unsafe { apply_flows(links, stations, job, lg) };
+    unsafe { apply_flows(links, job, lg) };
 }
 
 /// The rest of `LinkGraphJob::~LinkGraphJob`: publish the joined, not aborted job's flows
@@ -662,7 +661,6 @@ pub(crate) unsafe fn link_graph_job_destruct(
 )]
 unsafe fn apply_flows(
     links: &Links,
-    stations: &World,
     job: *mut crate::linkgraph::job::LinkGraphJob,
     lg: *mut crate::linkgraph::live::LinkGraph,
 ) {
@@ -681,7 +679,7 @@ unsafe fn apply_flows(
         edge_begin += from.edges.len();
 
         // The station can have been deleted. Remove all flows originating from it then.
-        let st = Station::get_if_valid(stations.shared(), station);
+        let st = Station::get_if_valid(station);
         if st.is_null() {
             erase_flows(job, size, station);
             continue;
@@ -708,7 +706,7 @@ unsafe fn apply_flows(
             }
             let dest_id = edge.dest_node;
             let to = snapshot.nodes[usize::from(dest_id.base())].station;
-            let st2 = Station::get_if_valid(stations.shared(), to);
+            let st2 = Station::get_if_valid(to);
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
@@ -792,10 +790,9 @@ mod tests {
     use crate::base_station_base::BaseStation;
     use crate::cargo_type::CargoType;
     use crate::linkgraph::job::{JobNode, LinkGraphJob};
-    use crate::linkgraph::live::{self, LinkGraph};
+    use crate::linkgraph::live::fixture::TestLinkGraphs;
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
-    use crate::test_kit::TestPool;
     use crate::timer_game_economy::EconomyDate;
     use crate::window_func::testing::Effect;
     use crate::window_type::{WindowClass, WindowNumber};
@@ -957,36 +954,32 @@ mod tests {
         }
         stations
     }
-    /// A pool descriptor with 43 slots (`first_unused == 43`), holding `graph` at index 42
-    /// (or a freed in-range slot at index 42 when `graph` is null, modelling a merged graph).
-    fn graph_pool(graph: *mut LinkGraph) -> TestPool<LinkGraphID, LinkGraph, std::ffi::c_void> {
-        let mut pool = TestPool::new(43);
-        if graph.is_null() {
-            pool.insert(
-                42,
-                std::ptr::without_provenance_mut(1),
-                std::ptr::null_mut(),
-            );
-            pool.remove(42);
-        } else {
-            pool.insert(42, std::ptr::null_mut(), graph);
-        }
-        pool
-    }
-    fn graph_services(
-        pool: &TestPool<LinkGraphID, LinkGraph, std::ffi::c_void>,
-    ) -> &'static live::Services {
-        Box::leak(Box::new(live::Services {
-            pool: pool.descriptor_slot(),
-            ..crate::test_tables::LINK_GRAPHS
-        }))
-    }
-
     /// A job of graph 42 over stations 100 to 103, at nodes 0 to 3; node 0 has one
-    /// annotated edge, to node 2, carrying 10. The snapshot is also the live graph.
-    #[expect(unsafe_code, reason = "builds the raw snapshot graph and job record")]
-    fn job_fixture(flows: [FlowStatMap; STATIONS]) -> (*mut LinkGraph, *mut LinkGraphJob) {
-        let graph = Box::into_raw(Box::new(LinkGraph::new(CargoType::from_base(0))));
+    /// annotated edge, to node 2, carrying 10. When `live` is true, graph 42 remains live in
+    /// `LINKGRAPH_POOL`; otherwise it is deleted so index 42 is a freed in-range slot.
+    #[expect(
+        unsafe_code,
+        reason = "builds the pooled link graph and job record for the fixture"
+    )]
+    fn job_fixture(
+        flows: [FlowStatMap; STATIONS],
+        live: bool,
+    ) -> (TestLinkGraphs, *mut LinkGraphJob) {
+        let mut graphs = TestLinkGraphs::new();
+        let graph = graphs.add(LinkGraphID::from_base(42), CargoType::from_base(0), |g| {
+            g.last_compression = EconomyDate::from_base(0);
+            g.init(u32::from(NODES));
+            for node in 0..NODES {
+                g.nodes[usize::from(node)].station = StationID::from_base(100 + node);
+            }
+            g.nodes[0].add_edge(
+                NodeID::from_base(2),
+                20,
+                0,
+                0,
+                EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
+            );
+        });
         let settings = LinkGraphSettings {
             recalc_time: 60,
             recalc_interval: 4,
@@ -999,26 +992,17 @@ mod tests {
             demand_distance: 100,
             short_path_saturation: 80,
         };
-        unsafe {
-            (*graph).last_compression = EconomyDate::from_base(0);
-            (*graph).init(u32::from(NODES));
-            for node in 0..NODES {
-                (&mut (*graph).nodes)[usize::from(node)].station = StationID::from_base(100 + node);
-            }
-            (&mut (*graph).nodes)[0].add_edge(
-                NodeID::from_base(2),
-                20,
-                0,
-                0,
-                EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
-            );
-            (*graph).index = LinkGraphID::from_base(42);
-        }
         let job = Box::into_raw(Box::new(LinkGraphJob::new(
             LinkGraphJobID::from_base(0),
+            // SAFETY: `graph` is live in `LINKGRAPH_POOL` and owned by this test.
             unsafe { &*graph },
             settings,
         )));
+        if !live {
+            // SAFETY: `graph` is live in `LINKGRAPH_POOL`; deleting leaves slot 42 freed in range.
+            unsafe { graphs.delete(graph) };
+        }
+        // SAFETY: `job` is uniquely owned by this test.
         unsafe {
             (*job).nodes = flows
                 .map(|flows| JobNode {
@@ -1027,7 +1011,7 @@ mod tests {
                 .into();
             (*job).edge_flows = vec![10];
         }
-        (graph, job)
+        (graphs, job)
     }
     fn map<const N: usize>(flows: [(u16, u16, u32); N]) -> FlowStatMap {
         let mut map = FlowStatMap::default();
@@ -1042,12 +1026,8 @@ mod tests {
     }
 
     /// The goods entry of station `id`.
-    #[expect(unsafe_code, reason = "reads the fixture's live pool descriptor")]
-    fn goods_entry(stations: &crate::test_kit::TestStations, id: u16) -> *mut GoodsEntry {
-        let slot = stations.slot();
-        // SAFETY: The fixture's live pool, whose stations the caller keeps.
-        let pool = unsafe { crate::base_station_base::Pool::from_descriptor(*slot) };
-        let st = BaseStation::get(&pool, StationID::from_base(id));
+    fn goods_entry(id: u16) -> *mut GoodsEntry {
+        let st = BaseStation::get(StationID::from_base(id));
         crate::base_station_base::goods(st, CargoType::from_base(0))
     }
     /// Station 100's packets: one from origin 7 for each of the next hops 106, 107
@@ -1100,8 +1080,8 @@ mod tests {
             WINDOWS.take();
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window));
-            let live_stations = stations();
-            let entry = |id| goods_entry(&live_stations, id);
+            let _live_stations = stations();
+            let entry = goods_entry;
             // Stations 101 and 103 have no data before the application.
             // SAFETY: Station 100's new flow map, which nothing else borrows.
             unsafe {
@@ -1109,32 +1089,23 @@ mod tests {
                     map([(1, 105, 9), (7, 106, 4), (7, 107, 6)]);
             }
             let list = fill_list(entry(100));
-            let shared = crate::services::Services {
-                station_pool: live_stations.slot(),
-                ..crate::test_tables::SHARED
-            };
             let storage = crate::cargo_storage::tests::services();
             let resolver = crate::newgrf_station::Services::cargo_fixture(&raw const storage);
-            let (graph, job) = job_fixture([
-                map([(1, 102, 10), (3, 100, 4)]),
-                map([(102, 101, 8)]),
-                FlowStatMap::default(),
-                FlowStatMap::default(),
-            ]);
-            let pool = graph_pool(graph);
-            let graphs = graph_services(&pool);
-            let stations = crate::station_service::World {
-                graphs,
-                shared: &raw const shared,
-                ..crate::test_tables::STATION_WORLD
-            };
+            let (graphs, job) = job_fixture(
+                [
+                    map([(1, 102, 10), (3, 100, 4)]),
+                    map([(102, 101, 8)]),
+                    FlowStatMap::default(),
+                    FlowStatMap::default(),
+                ],
+                true,
+            );
             let links = crate::station_service::Links {
-                graphs,
                 station_resolver: &raw const resolver,
                 ..crate::test_tables::STATION_LINKS
             };
             unsafe {
-                link_graph_job_destruct(&links, &stations, job);
+                link_graph_job_destruct(&links, job);
             }
             crate::window_func::testing::observe(None);
 
@@ -1181,9 +1152,8 @@ mod tests {
 
             // SAFETY: The fixture's own records, each freed once, after their last borrow.
             unsafe {
-                drop(pool);
+                drop(graphs);
                 drop(Box::from_raw(job));
-                drop(Box::from_raw(graph));
                 GoodsEntry::clear_data(entry(100));
                 GoodsEntry::clear_data(entry(101));
             }
@@ -1198,37 +1168,29 @@ mod tests {
         reason = "applies the job and reads and frees the fixture's raw records"
     )]
     fn apply_without_reading_stations(live: bool, aborted: bool) {
-        let (graph, job) = job_fixture([
-            map([(1, 102, 10)]),
-            FlowStatMap::default(),
-            FlowStatMap::default(),
-            FlowStatMap::default(),
-        ]);
-        let pool = graph_pool(if live { graph } else { std::ptr::null_mut() });
-        let graphs = graph_services(&pool);
-        let stations = crate::station_service::World {
-            graphs,
-            ..crate::test_tables::STATION_WORLD
-        };
-        let links = crate::station_service::Links {
-            graphs,
-            ..crate::test_tables::STATION_LINKS
-        };
+        let (_graphs, job) = job_fixture(
+            [
+                map([(1, 102, 10)]),
+                FlowStatMap::default(),
+                FlowStatMap::default(),
+                FlowStatMap::default(),
+            ],
+            live,
+        );
+        let links = crate::test_tables::STATION_LINKS;
         // SAFETY: The fixture's own records, which nothing else borrows.
         unsafe {
             (*job)
                 .aborted
                 .store(aborted, std::sync::atomic::Ordering::Release);
-            link_graph_job_destruct(&links, &stations, job);
+            link_graph_job_destruct(&links, job);
             // The job's flows are untouched.
             assert!(
                 (*(&(*job).nodes)[0].flows)
                     .find(StationID::from_base(1))
                     .is_some()
             );
-            drop(pool);
             drop(Box::from_raw(job));
-            drop(Box::from_raw(graph));
         }
     }
 

@@ -14,7 +14,6 @@ struct OpenTTDConsoleException;
 struct OpenTTDVehicle;
 using OpenTTDClockPeriod = TimerGameCalendar::TPeriod;
 using OpenTTDEconomyClockPeriod = TimerGameEconomy::TPeriod;
-struct OpenTTDLiveGraphServices;
 struct OpenTTDVehicleSchedulerServices;
 struct OpenTTDClockServices;
 struct OpenTTDCompanyServices;

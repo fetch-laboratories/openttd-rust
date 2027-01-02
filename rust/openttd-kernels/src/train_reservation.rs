@@ -1289,12 +1289,12 @@ pub(crate) fn check_reverse_train(g: &Game, v: Handle) -> bool {
 
 /// `Train::GetOrderStationLocation`: get the location of the next station to visit.
 /// `station` is the next station to visit. Returns the location of the new station.
-pub(crate) fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> TileIndex {
+pub(crate) fn get_order_station_location(_g: &Game, this: Handle, station: StationID) -> TileIndex {
     if station == this.vehicle().last_station_visited() {
         this.vehicle().set_last_station_visited(StationID::Invalid);
     }
 
-    let st = Station::get(g.services, station);
+    let st = Station::get(station);
     if !base_station_base::facilities(st).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
         crate::orders::increment_real_order_index(this.vehicle());
@@ -1905,7 +1905,7 @@ mod tests {
             m.record.last_station_visited = STATION;
             m.consist().cur_implicit_order_index = 3;
             let mut line = Line::new();
-            (line.shared.station_pool, _) = crate::test_kit::TestStations::one(STATION, |st| {
+            let (_stations, _) = crate::test_kit::TestStations::one(STATION, |st| {
                 crate::base_station_base::set_xy(st, TileIndex::from_base(1234));
                 if train_facility {
                     crate::base_station_base::add_facilities(

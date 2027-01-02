@@ -9,47 +9,21 @@
 #ifndef OPENTTD_RUST_LINKGRAPH_FFI_H
 #define OPENTTD_RUST_LINKGRAPH_FFI_H
 
-/** Opaque live native entity, distinct from Rust-owned boundary state. */
-#ifdef __cplusplus
-class LinkGraph;
-struct OpenTTDBaseStation;
-#endif
 #include <stdint.h>
 #include <stddef.h>
 #include "call_ffi.h"
 #include "../timer/timer_game_economy.h"
 #include "rust_vector.h"
 #include <atomic>
+struct RustPoolCore;
 struct RustPoolDescriptor;
 #include "abi-record-linkgraph_settings.h"
 #include "abi-record-station_service.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Contents owner. Canonical edge scalars have the BaseEdge layout; a borrowed
- * pointer expires on edge/vector mutation. Node handles never copy records.
- * Save addresses expire on graph resize/destruction. SlObject and all error
- * cleanup run after these synchronous calls return, entirely in C++ frames. */
-struct OpenTTDLiveGraph;
-struct OpenTTDLiveEdge;
-OpenTTDLiveGraph *openttd_rust_live_graph_new(uint8_t);
-OpenTTDLiveGraph *openttd_rust_live_graph_new_empty();
-void openttd_rust_live_graph_delete(OpenTTDLiveGraph *);
-void openttd_rust_live_graph_init(OpenTTDLiveGraph *, uint32_t);
-void openttd_rust_live_graph_shift(OpenTTDLiveGraph *, int32_t);
-void openttd_rust_live_graph_compress(OpenTTDLiveGraph *);
-uint32_t openttd_rust_live_graph_scale(uint32_t, int32_t, int32_t);
-void openttd_rust_live_node_update_supply(OpenTTDLiveGraph *, uint16_t, uint32_t);
-void openttd_rust_live_node_update_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);
-void openttd_rust_live_node_add_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);
-void openttd_rust_live_edge_init(OpenTTDLiveEdge *, uint16_t);
-/** The link graph table, defined in linkgraph_table.h. */
-struct OpenTTDLiveGraphServices;
-void openttd_rust_live_graph_merge(OpenTTDLiveGraph *, OpenTTDLiveGraph *, const OpenTTDLiveGraphServices *);
-void openttd_rust_live_graph_remove(OpenTTDLiveGraph *, uint16_t, const OpenTTDLiveGraphServices *);
-uint16_t openttd_rust_live_graph_add_station(OpenTTDLiveGraph *, const OpenTTDBaseStation *);
+RustPoolCore *openttd_rust_linkgraph_pool();
 #ifdef __cplusplus
 }
-const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept;
 #endif
 #endif /* OPENTTD_RUST_LINKGRAPH_FFI_H */

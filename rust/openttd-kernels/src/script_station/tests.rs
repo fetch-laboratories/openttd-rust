@@ -41,10 +41,7 @@ pub(crate) fn with_waiting_cargo(body: impl FnOnce(&script_host::Services)) {
     for other in 1..4 {
         stations.add(id(other), |st| base_station_base::set_owner(st, COMPANY));
     }
-    let shared = leak(Services {
-        station_pool: leak(stations).slot(),
-        ..*fixture.shared
-    });
+    let shared = fixture.shared;
     let s = script_host::Services {
         command: leak(crate::services::CommandServices {
             shared,
@@ -107,7 +104,7 @@ fn waiting_cargo_wraps_with_an_origin_or_a_next_hop() {
 fn planned_cargo_is_the_flow_of_its_origin_and_next_hop() {
     with_waiting_cargo(|s| {
         let shared = s.command.shared;
-        let goods = base_station_base::goods(Station::get(shared, id(0)), CARGO);
+        let goods = base_station_base::goods(Station::get(id(0)), CARGO);
         // SAFETY: The live entry's flows; the borrow ends before the queries.
         let flows = unsafe { &mut *GoodsEntry::get_or_create_flows(goods) };
         flows.add_flow(id(1), id(2), 10);

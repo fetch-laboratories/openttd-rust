@@ -41,7 +41,6 @@ static_assert(to_underlying(GoodsEntry::State::Acceptance) == 0 && to_underlying
 static_assert(to_underlying(GoodsEntry::State::EverAccepted) == 2 && to_underlying(GoodsEntry::State::LastMonth) == 3);
 static_assert(to_underlying(GoodsEntry::State::CurrentMonth) == 4 && to_underlying(GoodsEntry::State::AcceptedBigtick) == 5);
 
-const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
@@ -58,5 +57,5 @@ template class NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;
 
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100)
 {
-	return openttd_rust_station_callback(callback, param1, param2, statspec, StationRecordOrNull(st), tile.base(), regs100.data(), regs100.size());
+	return openttd_rust_station_callback(callback, param1, param2, statspec, st, tile.base(), regs100.data(), regs100.size());
 }

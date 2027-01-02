@@ -16,7 +16,6 @@ use crate::cargo_flow::FlowStatMap;
 use crate::cargo_type::{CargoType, CargoTypes};
 use crate::company_type::CompanyID;
 use crate::map_func::World;
-use crate::services_assert::shared;
 use crate::station_base::{Airport, GoodsEntry};
 use crate::station_type::{StationFacilities, StationID};
 use crate::string_func::str_natural_compare;
@@ -31,13 +30,13 @@ impl StationRef {
     /// `Station::Get(index)`, of a station that lives.
     #[must_use]
     pub fn get(index: StationID) -> Self {
-        Self(Station::get(shared(), index))
+        Self(Station::get(index))
     }
 
     /// `Station::GetIfValid(index)`.
     #[must_use]
     pub fn get_if_valid(index: StationID) -> Option<Self> {
-        let st = Station::get_if_valid(shared(), index);
+        let st = Station::get_if_valid(index);
         (!st.is_null()).then_some(Self(st))
     }
 
@@ -50,7 +49,7 @@ impl StationRef {
 
     /// `Station::Iterate()`.
     pub fn iterate() -> impl Iterator<Item = Self> {
-        Station::iterate(shared()).map(Self)
+        Station::iterate().map(Self)
     }
 
     /// `st->IsInUse()`: whether it still has some facilities left.

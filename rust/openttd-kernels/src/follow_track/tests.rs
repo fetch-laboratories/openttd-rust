@@ -164,6 +164,7 @@ fn row(followed: bool, new_tile: u32, new_td_bits: u16, exitdir: u8, err: ErrorC
 struct Fixture {
     s: &'static Services,
     station: *mut crate::base_station_base::BaseStation,
+    _stations: TestStations,
     map: TestMap,
 }
 impl Fixture {
@@ -171,20 +172,24 @@ impl Fixture {
         crate::type_registry::reset_types();
         crate::bridge::reset_bridges();
         let map = TestMap::new(7, 7);
-        let (station_pool, station) = TestStations::one(STATION, |_| {});
+        let (stations, station) = TestStations::one(STATION, |_| {});
         let movement = leak(crate::test_tables::MOVEMENT);
         let s = leak(Services {
             map: statics(),
             movement: ptr::from_ref(movement),
             pbs_services,
-            station_pool,
             ..crate::test_tables::SHARED
         });
         PBS.set(leak(crate::pbs::PbsServices {
             shared: s,
             ..crate::test_tables::PBS
         }));
-        Self { s, station, map }
+        Self {
+            s,
+            station,
+            _stations: stations,
+            map,
+        }
     }
 
     fn put(&mut self, tile: TileIndex, t: Tile) {

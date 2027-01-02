@@ -29,7 +29,7 @@
 #include "timer_game_economy.h"
 #include "timer_game_tick.h"
 #include "../vehicle_base.h"
-#include "../linkgraph/linkgraph.h"
+#include "../settings_type.h"
 
 #include "../safeguards.h"
 

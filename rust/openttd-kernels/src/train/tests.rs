@@ -275,11 +275,11 @@ mod bodies {
         {
             return;
         }
+        let (_stations, _) = crate::test_kit::TestStations::one(STATION, |_| ());
         let f = Fixture::new(
             LOCAL,
             front_engine(),
             &Services {
-                station_pool: crate::test_kit::TestStations::one(STATION, |_| ()).0,
                 not_reached,
                 ..SHARED
             },
@@ -410,7 +410,7 @@ mod bodies {
             had.parse::<u8>().unwrap(),
         );
         HAD_BEFORE.set(had);
-        let (station_pool, station) = crate::test_kit::TestStations::one(STATION, |st| {
+        let (_stations, station) = crate::test_kit::TestStations::one(STATION, |st| {
             crate::base_station_base::set_had_vehicle_of_type(
                 st,
                 StationHadVehicleOfType::from_underlying(had),
@@ -422,7 +422,6 @@ mod bodies {
             front_engine(),
             &Services {
                 local_company,
-                station_pool,
                 ..SHARED
             },
             &crate::vehicle::VehicleServices {
@@ -661,7 +660,7 @@ mod bodies {
 
         /// The fixture's train and the tables of the collision bodies.
         #[allow(unsafe_code, reason = "stores to the fixture's map")]
-        fn fixture() -> Fixture {
+        fn fixture() -> (Fixture, crate::test_kit::TestStations) {
             crate::settings_type::settings_client()
                 .sound
                 .disaster
@@ -669,14 +668,13 @@ mod bodies {
             // The child holds the cargo registry to its end.
             std::mem::forget(tables::passengers_and_mail());
             crate::window_func::testing::take();
-            let (station_pool, st) = crate::test_kit::TestStations::rated(STATION, RAIL, LOCAL);
+            let (stations, st) = crate::test_kit::TestStations::rated(STATION, RAIL, LOCAL);
             RATED.set(Some(st));
             let mut f = Fixture::new(
                 LOCAL,
                 0,
                 &Services {
                     pbs_services,
-                    station_pool,
                     ..SHARED
                 },
                 &VEHICLE,
@@ -710,9 +708,8 @@ mod bodies {
                 }
             }
             MAP.with(|m| m.set(Some(f.shared)));
-            // SAFETY: The fixture's shared table; the child's station index is its own.
-            unsafe { crate::station::spatial::openttd_rust_station_rebuild_index(f.shared) };
-            f
+            crate::station::spatial::rebuild_station_kdtree(f.shared);
+            (f, stations)
         }
 
         /// A train part of the fixture's owner on `tile` at (`x`, `y`), eight units long,
@@ -778,7 +775,7 @@ mod bodies {
         #[test]
         fn near_walk_crashes_each_colliding_train_and_reports_the_victims() {
             crate::services_assert::isolate_test!(isolate_test_check, record_failure);
-            let f = fixture();
+            let (f, _stations) = fixture();
             let v = part(&f, f.record, RAIL, 88, 88, TrackBits::TRACK_BIT_X);
             let first = new_part(&f, RAIL, 90, 88, TrackBits::TRACK_BIT_X);
             let second = new_part(&f, RAIL, 88, 86, TrackBits::TRACK_BIT_X);
@@ -829,7 +826,7 @@ mod bodies {
         #[test]
         fn wormhole_walk_visits_the_tile_then_the_other_end() {
             crate::services_assert::isolate_test!(isolate_test_check, record_failure);
-            let f = fixture();
+            let (f, _stations) = fixture();
             let v = part(&f, f.record, TUNNEL, 136, 40, TrackBits::TRACK_BIT_WORMHOLE);
             let entrance = new_part(&f, TUNNEL, 138, 40, TrackBits::TRACK_BIT_WORMHOLE);
             let other = new_part(&f, OTHER_END, 136, 42, TrackBits::TRACK_BIT_WORMHOLE);

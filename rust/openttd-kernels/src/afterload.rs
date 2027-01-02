@@ -1294,8 +1294,8 @@ fn fix_cargo_payments() {
 /// However, some 0.7 versions might have cargo payment. For those we just
 /// add cargopayment for the vehicles that don't have it.
 #[expect(unsafe_code, reason = "walks the stations' live loading queues")]
-fn make_cargo_payments(s: &Services) {
-    for st in Station::iterate(s) {
+fn make_cargo_payments() {
+    for st in Station::iterate() {
         // SAFETY: The station's live queue, which the body does not change; its entries hold
         // live vehicles' records.
         let mut node = unsafe { loading_vehicles_begin(st) };
@@ -1686,13 +1686,13 @@ fn waypoint_names(s: &Services) {
      * renumber those. First set all affected waypoints to the
      * highest possible number to get them numbered in the
      * order they have in the pool. */
-    for wp in WaypointRef::iterate_in(s) {
+    for wp in WaypointRef::iterate() {
         if !wp.is_name_empty(&w) {
             wp.set_town_cn(u16::MAX);
         }
     }
 
-    for wp in WaypointRef::iterate_in(s) {
+    for wp in WaypointRef::iterate() {
         if !wp.is_name_empty(&w) {
             crate::town::make_default_name(&w, wp);
         }
@@ -2169,11 +2169,11 @@ fn town_layouts(s: &Services) {
 
 /// `SLV_125`: convert old subsidies.
 #[expect(unsafe_code, reason = "field access of the live subsidies")]
-fn subsidies(shared: &Services) {
+fn subsidies() {
     for s in SUBSIDY_POOL.iter() {
         // SAFETY: A live item, to which no other reference is held; the lookups below reach no
         // subsidy, and the borrow ends before the deletion.
-        let valid = unsafe { convert_subsidy(shared, &mut *s) };
+        let valid = unsafe { convert_subsidy(&mut *s) };
         if !valid {
             /* Awarded non-town subsidy or invalid source/destination, invalidate */
             // SAFETY: The visited live item, which nothing reads after.
@@ -2183,7 +2183,7 @@ fn subsidies(shared: &Services) {
 }
 
 /// The conversion of one old subsidy; false where the original deletes it.
-fn convert_subsidy(shared: &Services, s: &mut Subsidy) -> bool {
+fn convert_subsidy(s: &mut Subsidy) -> bool {
     let effect = |s: &Subsidy| cargo_spec_get(s.cargo_type).town_acceptance_effect();
     let is_town = |source: Source| TOWN_POOL.get_if_valid(source.to_town_id()).is_some();
     let is_industry = |source: Source| {
@@ -2228,7 +2228,7 @@ fn convert_subsidy(shared: &Services, s: &mut Subsidy) -> bool {
         }
         /* Town -> Town */
         let station =
-            |source: Source| Station::get_if_valid(shared, StationID::from_base(source.id.base()));
+            |source: Source| Station::get_if_valid(StationID::from_base(source.id.base()));
         let (ss, sd) = (station(s.src), station(s.dst));
         if ss.is_null()
             || sd.is_null()
@@ -2306,7 +2306,7 @@ fn town_growth_ticks() {
     reason = "the original's int differences, uint maxima and uint16_t members"
 )]
 fn rail_station_sizes(s: &Services) {
-    for st in Station::iterate(s) {
+    for st in Station::iterate() {
         let area = base_station_base::train_station(st);
         base_station_base::set_train_station(st, TileArea { w: 0, h: 0, ..area });
     }
@@ -2319,7 +2319,7 @@ fn rail_station_sizes(s: &Services) {
         if World::byte(w.types.m5(t)) > 7 {
             continue; // is it a rail station tile?
         }
-        let st = Station::get(s, StationID::from_base(World::word(w.types.m2(t))));
+        let st = Station::get(StationID::from_base(World::word(w.types.m2(t))));
         let mut area = base_station_base::train_station(st);
         native_assert!(area.tile != TileIndex::from_base(0));
         let dx = map.tile_x(t) as i32 - map.tile_x(area.tile) as i32;
@@ -2332,8 +2332,8 @@ fn rail_station_sizes(s: &Services) {
 }
 
 /// `SLV_84`: the old custom names of the stations.
-fn station_names(s: &Services) {
-    for st in Station::iterate(s) {
+fn station_names() {
+    for st in Station::iterate() {
         let name = copy_from_old_name(base_station_base::string_id(st));
         base_station_base::set_name(st, ByteSpan::of(&name));
         /* generating new name would be too much work for little effect, use the station name fallback */
@@ -2344,9 +2344,9 @@ fn station_names(s: &Services) {
 }
 
 /// `SLV_106`: no station is determined by 'tile == `INVALID_TILE`' now (instead of '0').
-fn no_station_tiles(s: &Services) {
+fn no_station_tiles() {
     let zero = TileIndex::from_base(0);
-    for st in Station::iterate(s) {
+    for st in Station::iterate() {
         let airport = Airport::area(st);
         if airport.tile == zero {
             Airport::set_area(
@@ -2461,8 +2461,8 @@ fn station_tiles(s: &Services) -> Result<(), &'static CStr> {
 
 /// `SLV_26`: no vehicle type was the last to visit a station.
 #[expect(unsafe_code, reason = "a field-sized store to the live stations")]
-fn station_last_vehicle_type(s: &Services) {
-    for st in Station::iterate(s) {
+fn station_last_vehicle_type() {
+    for st in Station::iterate() {
         write_field!(
             st,
             members.last_vehicle_type,
@@ -2473,8 +2473,8 @@ fn station_last_vehicle_type(s: &Services) {
 
 /// `SLV_31`: time starts at 0 instead of 1920. Account for this in older games by adding an
 /// offset, here to the `build_date` of each station and waypoint.
-fn station_build_dates(s: &Services) {
-    for st in BaseStation::iterate(s) {
+fn station_build_dates() {
+    for st in BaseStation::iterate() {
         base_station_base::set_build_date(
             st,
             base_station_base::build_date(st) + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base(),
@@ -2486,7 +2486,7 @@ fn station_build_dates(s: &Services) {
 /// be `OWNER_NONE`. So replace `OWNER_NONE` with `OWNER_WATER`.
 fn buoy_tile_owners(s: &Services) {
     let w = World::new(s);
-    for wp in Waypoint::iterate(s) {
+    for wp in Waypoint::iterate() {
         let xy = base_station_base::xy(wp);
         if base_station_base::facilities(wp).test(StationFacility::Dock)
             && w.is_tile_owner(xy, Owner::OWNER_NONE)
@@ -2508,7 +2508,7 @@ fn fill_loading_queues(s: &Services) {
         {
             // SAFETY: The station the vehicle loads at, whose queue nothing borrows.
             unsafe {
-                loading_vehicles_push_back(Station::get(s, v.last_station_visited()), v.0.as_ptr());
+                loading_vehicles_push_back(Station::get(v.last_station_visited()), v.0.as_ptr());
             }
 
             /* The loading finished flag is *only* set when actually completely
@@ -2521,8 +2521,8 @@ fn fill_loading_queues(s: &Services) {
 /// `SLV_59`: for some reason non-loading vehicles could be in the station's loading vehicle
 /// list.
 #[expect(unsafe_code, reason = "edits the live stations' queues")]
-fn clean_loading_queues(s: &Services) {
-    for st in Station::iterate(s) {
+fn clean_loading_queues() {
+    for st in Station::iterate() {
         // SAFETY: The live station's queue, whose entries hold live vehicles; an erased entry is
         // not named again.
         unsafe {
@@ -2541,8 +2541,8 @@ fn clean_loading_queues(s: &Services) {
 
 /// `SLV_74`: a cargo with some waiting has a rating.
 #[expect(unsafe_code, reason = "field-sized stores to the live goods entries")]
-fn goods_ratings(s: &Services) {
-    for st in Station::iterate(s) {
+fn goods_ratings() {
+    for st in Station::iterate() {
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let ge = base_station_base::goods(st, cargo);
             write_field!(ge, last_speed, 0);
@@ -2557,8 +2557,8 @@ fn goods_ratings(s: &Services) {
 
 /// `SLV_103`: station can get named based on an industry type, but the current ones
 /// are not, so mark them as if they are not named by an industry.
-fn station_industry_names(s: &Services) {
-    for st in Station::iterate(s) {
+fn station_industry_names() {
+    for st in Station::iterate() {
         base_station_base::set_indtype(st, IndustryType::IT_INVALID);
     }
 }
@@ -2566,8 +2566,8 @@ fn station_industry_names(s: &Services) {
 /// `SLV_114`: there could be (deleted) stations with invalid owner, set owner to OWNER NONE.
 /// The conversion affects oil rigs and buoys too, but it doesn't matter as
 /// they have `st->owner == OWNER_NONE` already.
-fn station_owners(s: &Services) {
-    for st in Station::iterate(s) {
+fn station_owners() {
+    for st in Station::iterate() {
         if !crate::company_base::is_valid_id(base_station_base::owner(st)) {
             base_station_base::set_owner(st, Owner::OWNER_NONE);
         }
@@ -2576,8 +2576,8 @@ fn station_owners(s: &Services) {
 
 /// `SLV_124`, from `SLV_1`: the train station tile area was added, but for really old
 /// (`TTDPatch`) it's already valid.
-fn waypoint_areas(s: &Services) {
-    for wp in Waypoint::iterate(s) {
+fn waypoint_areas() {
+    for wp in Waypoint::iterate() {
         let area = if base_station_base::facilities(wp).test(StationFacility::Train) {
             TileArea::new(base_station_base::xy(wp), 1, 1)
         } else {
@@ -2588,8 +2588,8 @@ fn waypoint_areas(s: &Services) {
 }
 
 /// `SLV_139`: oilrig was moved from id 15 to 9.
-fn oil_rig_type(s: &Services) {
-    for st in Station::iterate(s) {
+fn oil_rig_type() {
+    for st in Station::iterate() {
         if Airport::tile(st) != TileIndex::INVALID_TILE && Airport::r#type(st) == 15 {
             Airport::set_type(st, AirportTypes::AT_OILRIG.to_underlying());
         }
@@ -2598,8 +2598,8 @@ fn oil_rig_type(s: &Services) {
 
 /// `SLV_140`: the airports' areas get the size of their spec.
 #[expect(unsafe_code, reason = "field-sized loads of the airports' specs")]
-fn airport_sizes(s: &Services) {
-    for st in Station::iterate(s) {
+fn airport_sizes() {
+    for st in Station::iterate() {
         let area = Airport::area(st);
         if area.tile != TileIndex::INVALID_TILE {
             let spec = station_airport_get_spec(st);
@@ -2617,8 +2617,8 @@ fn airport_sizes(s: &Services) {
 }
 
 /// `SLV_145`: airports were not rotated before.
-fn airport_rotation(s: &Services) {
-    for st in Station::iterate(s) {
+fn airport_rotation() {
+    for st in Station::iterate() {
         if base_station_base::facilities(st).test(StationFacility::Airport) {
             Airport::set_rotation(st, Direction::DIR_N);
         }
@@ -2628,8 +2628,8 @@ fn airport_rotation(s: &Services) {
 /// `SLV_161`, from `SLV_145`: before savegame version 161, persistent storages were not stored
 /// in a pool.
 #[expect(unsafe_code, reason = "deletes the airports' empty storages")]
-fn airport_storages(s: &Services) {
-    for st in Station::iterate(s) {
+fn airport_storages() {
+    for st in Station::iterate() {
         if !base_station_base::facilities(st).test(StationFacility::Airport) {
             continue;
         }
@@ -2658,7 +2658,7 @@ fn airport_storages(s: &Services) {
 #[expect(unsafe_code, reason = "a field-sized store to the live industries")]
 fn oil_rig_links(s: &Services) {
     let w = World::new(s);
-    for st in Station::iterate(s) {
+    for st in Station::iterate() {
         let xy = base_station_base::xy(st);
         if w.is_tile_type(xy, TileType::MP_STATION) && w.is_oil_rig(xy) {
             /* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
@@ -2718,7 +2718,7 @@ fn multitile_docks(s: &Services) {
 /// adjacent station's docking tiles.
 #[expect(unsafe_code, reason = "reads the live stations' dock areas")]
 fn station_docking_tiles(s: &Services) {
-    for st in Station::iterate(s) {
+    for st in Station::iterate() {
         // SAFETY: The live station; the borrow ends with the load.
         if unsafe { (*base_station_base::ship_station(st)).tile } != TileIndex::INVALID_TILE {
             update_station_docking_tiles(commands(s), st);
@@ -2729,10 +2729,9 @@ fn station_docking_tiles(s: &Services) {
 /// `SLV_127`: station acceptance is some kind of cache.
 #[expect(unsafe_code, reason = "recomputes the live stations' acceptance")]
 fn station_acceptance(s: &Services) {
-    let catchment = Ctx::from_shared(s);
-    for st in Station::iterate(s) {
-        // SAFETY: The live station, and the catchment table's process-lifetime station table.
-        unsafe { update_station_acceptance(st, false, &*catchment.c.station) };
+    for st in Station::iterate() {
+        // SAFETY: The live station and the process-lifetime shared table.
+        unsafe { update_station_acceptance(st, false, s) };
     }
 }
 
@@ -3360,11 +3359,6 @@ mod tests {
             });
         }
         let _companies = test_companies();
-        let shared = Services {
-            company_identity: crate::test_kit::no_companies,
-            station_pool: stations.slot(),
-            ..crate::test_tables::SHARED
-        };
         let subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
         // Each subsidy's cargo, months and ends, and what it becomes: its months, company, end
         // type and end index, twice.
@@ -3408,7 +3402,7 @@ mod tests {
                 s.dst.id = SourceID::from_base(dst);
             });
         }
-        super::subsidies(&shared);
+        super::subsidies();
         for (index, (case, expected)) in (0..).zip(cases) {
             let end = |s: Source| (s.r#type.to_underlying(), s.id.base());
             let s = SUBSIDY_POOL.get_if_valid(crate::subsidy_type::SubsidyID::from_base(index));

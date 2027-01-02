@@ -409,12 +409,12 @@ impl ShownSigns {
 
     /// Visit the shown signs whose position is within the margins around `area`, in the order the
     /// tree gives them.
-    fn find(&self, s: &Shared, area: Rect, zoom: ZoomLevel, mut visit: impl FnMut(ShownSign)) {
+    fn find(&self, _s: &Shared, area: Rect, zoom: ZoomLevel, mut visit: impl FnMut(ShownSign)) {
         let search_rect = expand_rect_with_viewport_sign_margins(area, zoom);
         find_contained(search_rect, |id| match id {
             ItemID::Station(id) => {
                 if self.shows(DisplayOptions::DO_SHOW_STATION_NAMES) {
-                    let st = BaseStation::get(s, id);
+                    let st = BaseStation::get(id);
                     if Self::shows_facilities(st) && self.shows_owner(st) {
                         visit(ShownSign::Station(st));
                     }
@@ -422,7 +422,7 @@ impl ShownSigns {
             }
             ItemID::Waypoint(id) => {
                 if self.shows(DisplayOptions::DO_SHOW_WAYPOINT_NAMES) {
-                    let st = BaseStation::get(s, id);
+                    let st = BaseStation::get(id);
                     if self.shows_owner(st) {
                         visit(ShownSign::Station(st));
                     }

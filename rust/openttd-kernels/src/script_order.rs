@@ -618,7 +618,6 @@ fn order_destination(world: &World<'_>, v: VehicleRef, order_position: OrderPosi
     let Some(order) = resolve_order(v, order_position) else {
         return TileIndex::INVALID_TILE;
     };
-    let shared = world.shared;
     match order.get_type() {
         OrderType::OT_GOTO_DEPOT => {
             /* We don't know where the nearest depot is... (yet) */
@@ -633,7 +632,7 @@ fn order_destination(world: &World<'_>, v: VehicleRef, order_position: OrderPosi
                 return DepotRef::get(order.get_destination().to_depot_id()).xy();
             }
             /* Aircraft's hangars are referenced by StationID, not DepotID */
-            let st = Station::get(shared, order.get_destination().to_station_id());
+            let st = Station::get(order.get_destination().to_station_id());
             if !airport_has_hangar(st) {
                 return TileIndex::INVALID_TILE;
             }
@@ -642,14 +641,13 @@ fn order_destination(world: &World<'_>, v: VehicleRef, order_position: OrderPosi
             airport.get_hangar_tile(0, unsafe { &*spec })
         }
 
-        OrderType::OT_GOTO_STATION => station_destination(
-            world,
-            Station::get(shared, order.get_destination().to_station_id()),
-        ),
+        OrderType::OT_GOTO_STATION => {
+            station_destination(world, Station::get(order.get_destination().to_station_id()))
+        }
 
         OrderType::OT_GOTO_WAYPOINT => waypoint_destination(
             world,
-            Waypoint::get(shared, order.get_destination().to_station_id()),
+            Waypoint::get(order.get_destination().to_station_id()),
         ),
 
         _ => TileIndex::INVALID_TILE,

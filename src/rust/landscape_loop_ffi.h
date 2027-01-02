@@ -13,7 +13,6 @@
 #include "ground_ffi.h"
 #include "object_ffi.h"
 struct OpenTTDTownLeaves;
-struct OpenTTDStationLifecycleServices;
 
 /* The ground configuration is invariant under the same serialized callback proof as the
  * existing tree settings. */
@@ -28,7 +27,6 @@ struct OpenTTDLandscapeLoopServices {
 	OpenTTDIndustryLoopServices industry;
 	OpenTTDGroundLoopServices ground;
 	const OpenTTDTownLeaves *town;
-	const OpenTTDStationLifecycleServices *station;
 	const OpenTTDObjectServices *objects;
 };
 const OpenTTDTreeServices &GetRustTreeServices() noexcept;

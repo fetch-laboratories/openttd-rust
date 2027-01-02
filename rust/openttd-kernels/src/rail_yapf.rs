@@ -494,10 +494,7 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
         let order_type = order.get_type();
         if order_type == OrderType::OT_GOTO_WAYPOINT || order_type == OrderType::OT_GOTO_STATION {
             if order_type == OrderType::OT_GOTO_WAYPOINT
-                && !Waypoint::is_single_tile(Waypoint::get(
-                    pf.s,
-                    order.get_destination().to_station_id(),
-                ))
+                && !Waypoint::is_single_tile(Waypoint::get(order.get_destination().to_station_id()))
             {
                 /* In case of 'complex' waypoints we need to do a look
                  * ahead. This look ahead messes a bit about, which
@@ -1656,7 +1653,6 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                     && self.world.get_station_index(cur.tile)
                         == order.get_destination().to_station_id()
                     && !Waypoint::is_single_tile(Waypoint::get(
-                        self.s,
                         order.get_destination().to_station_id(),
                     ))
                 {

@@ -1390,7 +1390,7 @@ pub(crate) fn network_get_company_stats() -> NetworkCompanyStatsArray {
     }
 
     /* Go through all stations and count the types of stations */
-    for st in crate::base_station_base::Station::iterate(s.shared) {
+    for st in crate::base_station_base::Station::iterate() {
         let owner = crate::base_station_base::owner(st);
         if company_base::is_valid_id(owner) {
             let npi = &mut stats[usize::from(owner.base())].num_station;

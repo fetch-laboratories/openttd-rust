@@ -114,20 +114,6 @@ void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord)
 }
 
 
-/**
- * Removes an order from all vehicles. Triggers when, say, a station is removed.
- * @param type The type of the order (OT_GOTO_[STATION|DEPOT|WAYPOINT]).
- * @param destination The destination. Can be a StationID, DepotID or WaypointID.
- * @param hangar Only used for airports in the destination.
- *               When false, remove airport and hangar orders.
- *               When true, remove either airport or hangar order.
- */
-void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool hangar)
-{
-	openttd_rust_remove_destination(type, destination.base(), hangar, &GetRustOrdersLeaves());
-}
-
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDOrdersLeaves.hpp"
 bool CheckAbi_order_cmd() { return AbiServicesComplete(_rust_orders_leaves); }

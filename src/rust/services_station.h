@@ -14,7 +14,6 @@
 #include "../station_func.h"
 #include "../industry.h"
 #include "../waypoint_base.h"
-#include "../station_kdtree.h"
 #include "../town.h"
 #include "../window_func.h"
 #include "../widgets/station_widget.h"

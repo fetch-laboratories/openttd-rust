@@ -45,7 +45,6 @@
 #include "rust/shared_services_table.h"
 #include "rust/snow_line_ffi.h"
 #include "rust/landscape_loop_ffi.h"
-#include "rust/station_lifecycle_ffi.h"
 #include "rust/tile_owner_services.h"
 #include "rust/road_command_services.h"
 #include "rust/ground_ffi.h"
@@ -194,7 +193,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.industry = GetRustIndustryLoopServices(),
 		.ground = { .road_command = road, .water = &GetRustWaterGroundServices() },
 		.town = &GetRustTownServices(),
-		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),
 	};
 }

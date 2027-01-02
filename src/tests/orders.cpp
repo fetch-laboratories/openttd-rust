@@ -41,6 +41,8 @@
 extern "C" {
 OpenTTDOrderListRecord *openttd_test_order_list_new(OpenTTDVehicle *);
 void openttd_test_order_list_delete(OpenTTDOrderListRecord *);
+OpenTTDBaseStation *openttd_test_station_new_at(uint16_t index, uint32_t tile);
+void openttd_test_station_delete(OpenTTDBaseStation *);
 }
 namespace {
 /* A live road vehicle in `_vehicle_pool` with its order list, built and
@@ -88,41 +90,14 @@ TEST_CASE("Orders timetable - signed native economy dates cross into Rust")
 	TimerGameEconomy::date_fract = saved_fraction;
 }
 namespace {
-/* A water company's station at index 0 for the destination arm's lookup, in a pool of its own that copies
- * of the production tables reach. The copies are bound as the command tables for its lifetime. */
+/* A water company's station at index 0 in `STATION_POOL` for the destination arm's lookup. */
 struct DestinationStub {
-	static inline OpenTTDVehicleCloneServices clone;
-	OpenTTDCommandPostServices post = GetRustCommandPostServices();
-	OpenTTDVehicleBuildServices build = GetRustVehicleBuildServices();
-	OpenTTDVehicleRefitServices refit = GetRustVehicleRefitServices();
-	OpenTTDVehicleCommonServices common = GetRustVehicleCommonServices();
-	OpenTTDOrdersLeaves leaves = GetRustOrdersLeaves();
-	OpenTTDVehicleServices base = *GetRustOrdersLeaves().base;
-	OpenTTDVehicleMaintenanceServices maintenance = *GetRustOrdersLeaves().base->maintenance;
-	OpenTTDSharedServices shared = *GetRustOrdersLeaves().base->maintenance->shared;
-	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
-	RustPoolSlot slot{this, this->station.get()};
-	RustPoolDescriptor pool{};
-	const RustPoolDescriptor *pool_address = &this->pool;
-	DestinationStub()
+	OpenTTDBaseStation *station;
+	DestinationStub() : station(openttd_test_station_new_at(0, 0))
 	{
-		this->station->index = StationID(0);
 		this->station->owner = OWNER_WATER;
-		this->pool.slots = {&this->slot, 1, 1};
-		this->pool.first_unused = 1;
-		this->shared.station_pool = &this->pool_address;
-		this->maintenance.shared = &this->shared;
-		this->base.maintenance = &this->maintenance;
-		this->leaves.base = &this->base;
-		this->common.orders = &this->leaves;
-		this->refit.common = &this->common;
-		this->build.refit = &this->refit;
-		clone = GetRustVehicleCloneServices();
-		clone.build = &this->build;
-		this->post.vehicle_clone = []() noexcept -> const OpenTTDVehicleCloneServices * { return &clone; };
-		openttd_rust_command_post_bind(&this->post);
 	}
-	~DestinationStub() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
+	~DestinationStub() { openttd_test_station_delete(this->station); }
 };
 }
 TEST_CASE("Orders ownership - early validation and complete native error storage")

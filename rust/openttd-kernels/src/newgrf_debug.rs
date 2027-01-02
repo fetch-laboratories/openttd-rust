@@ -401,7 +401,7 @@ fn helper_is_inspectable(feature: InspectFeature, index: u32) -> bool {
             IndustrySpecRef::get(crate::industry::industry_type(ind)).has_grf_file()
         }
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
+            let st = Station::get(station_id(index));
             airport_spec_has_grf_file(AirportSpec::get(Airport::r#type(st)))
         }
         InspectFeature::Object => {
@@ -477,7 +477,7 @@ pub fn inspect_parent(feature: InspectFeature, index: u32) -> Option<u32> {
             ))
         }
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
+            let st = Station::get(station_id(index));
             Some(get_inspect_window_number(
                 GrfSpecFeature::GSF_FAKE_TOWNS,
                 u32::from(crate::town::record::index(base_station_base::town(st)).base()),
@@ -557,7 +557,7 @@ pub fn inspect_name(feature: InspectFeature, index: u32) -> Vec<u8> {
         }
         InspectFeature::Industry => get_string(STR_INDUSTRY_NAME, [Integer(u64::from(index))]),
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
+            let st = Station::get(station_id(index));
             let tile = Airport::tile(st);
             get_string(
                 STR_NEWGRF_INSPECT_CAPTION_OBJECT_AT,
@@ -633,7 +633,7 @@ pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
             if spec.has_grf_file() { spec.grfid() } else { 0 }
         }
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
+            let st = Station::get(station_id(index));
             let spec = AirportSpec::get(Airport::r#type(st));
             if airport_spec_has_grf_file(spec) {
                 <AirportSpec as ClassSpec>::grfid(spec)
@@ -701,7 +701,7 @@ pub fn inspect_badges(feature: InspectFeature, index: u32) -> BadgeSpan {
             IndustrySpecRef::get(crate::industry::industry_type(ind)).badges()
         }
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
+            let st = Station::get(station_id(index));
             AirportSpecRef::get(Airport::r#type(st)).badges()
         }
         InspectFeature::Object => {
@@ -864,7 +864,7 @@ pub fn inspect_resolve(feature: InspectFeature, index: u32, var: u8, param: u32)
             ro.resolve_self_variable(var, param, &mut avail)
         }
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
+            let st = Station::get(station_id(index));
             let mut ro = AirportResolverObject::new(
                 Airport::tile(st),
                 st,
@@ -924,7 +924,7 @@ fn inspect_psa_ref(
             unsafe { PersistentStorageRef::of(psa) }
         }
         InspectFeature::Airport => {
-            let st = Station::get(shared(), station_id(index));
+            let st = Station::get(station_id(index));
             // SAFETY: The station and its airport PSA (if present) are live during this call.
             unsafe { PersistentStorageRef::of(Airport::psa(st)) }
         }

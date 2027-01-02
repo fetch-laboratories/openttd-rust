@@ -317,7 +317,6 @@ add_files(
     station_cmd.cpp
     station_cmd.h
     station_func.h
-    station_kdtree.h
     station_map.h
     station_type.h
     stdafx.h
@@ -391,7 +390,6 @@ add_files(
     water_cmd.cpp
     water_cmd.h
     water_map.h
-    waypoint.cpp
     waypoint_base.h
     waypoint_cmd.h
     widget.cpp

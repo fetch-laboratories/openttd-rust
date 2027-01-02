@@ -520,7 +520,7 @@ pub(crate) fn call_landscape_tick(
         // SAFETY: The session's tables are live for the process.
         unsafe {
             crate::trees::tick(s.trees, s.shared);
-            crate::station_service::on_tick_station(&*s.station, &*s.links, &*s.visits);
+            crate::station_service::on_tick_station(&*s.shared, &*s.links, &*s.visits);
             crate::industry::on_tick_industry(session.world().industry);
         }
     }

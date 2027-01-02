@@ -92,7 +92,6 @@ pub struct Services {
     pub industry: IndustryServices,
     pub ground: GroundServices,
     pub town: *const town::Leaves,
-    pub station: *const crate::station_lifecycle::Services,
     pub objects: *const crate::objects::ObjectServices,
 }
 
@@ -138,7 +137,7 @@ pub(crate) unsafe fn dispatch<const AMBIENT: bool>(
         TileType::MP_STATION => unsafe {
             crate::station_lifecycle::tile_loop_station(
                 tile,
-                &*s.station,
+                &*s.shared,
                 types,
                 settings.size_x,
                 size_y,
@@ -278,7 +277,6 @@ crate::abi::layouts! {
         industry,
         ground,
         town,
-        station,
         objects,
     };
 }
@@ -440,15 +438,12 @@ mod comparison_tests {
         for id in [0, 1] {
             stations.add(crate::station_type::StationID::from_base(id), |_| ());
         }
-        shared.station_pool = stations.slot();
         shared.map = crate::map_func::fixture::statics();
         let movement = crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         };
         shared.movement = Box::leak(Box::new(movement));
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
-        let mut station = crate::station_lifecycle::Services::TEST_TABLE;
-        station.shared = shared;
         let mut objects = OBJECTS;
         objects.shared = shared;
         let live_objects = crate::object_base::fixture::TestObjects::new();
@@ -468,7 +463,6 @@ mod comparison_tests {
                 water: ptr::null(),
             },
             town: ptr::null(),
-            station: &raw const station,
             objects: &raw const objects,
         };
         let settings = trees::LoopInputs {
@@ -799,7 +793,6 @@ mod comparison_tests {
                     water: ptr::null(),
                 },
                 town: ptr::null(),
-                station: ptr::null(),
                 objects: ptr::null(),
             };
             let settings = t::loop_settings(

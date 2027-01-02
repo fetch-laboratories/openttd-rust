@@ -11,7 +11,6 @@
 #include "station_service_ffi.h"
 #include "vehicle_refit_ffi.h"
 
-struct OpenTTDScheduleServices;
 #include "abi-table-vehicle_visits.h"
 const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept;
 inline const OpenTTDVehicleVisits *RustVehicleVisits() noexcept { return &GetRustVehicleVisits(); }

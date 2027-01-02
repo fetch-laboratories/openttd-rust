@@ -337,7 +337,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     } = args;
     native_assert!(num_pieces > 0);
 
-    let st = Station::get(ctx.shared, dest);
+    let st = Station::get(dest);
     let finances = crate::company::finances_if_valid(company);
 
     /* Give the goods to the industry. */

@@ -88,8 +88,6 @@ crate::abi::service_table! {
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
-        /// The link graph schedule's table.
-        pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
         /// The session's table.
         pub session: extern "C" fn() -> &'static crate::session::Services,
         /// The shared table.
@@ -641,7 +639,7 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
                 return false;
             }
         }
-        for st in base_station_base::BaseStation::iterate(s.shared) {
+        for st in base_station_base::BaseStation::iterate() {
             /* Check if there is a non-deleted buoy on the northern border. */
             if base_station_base::is_in_use(st)
                 && (map.tile_x(base_station_base::xy(st)) == 0
@@ -883,7 +881,6 @@ pub(crate) fn change_timekeeping_units(_: i32) {
 
         /* If you open a savegame as a scenario, there may already be link graphs and/or vehicles. These use economy date. */
         crate::linkgraph_schedule::shift_dates(
-            s.schedule,
             new_economy_date - crate::timer_game_common::economy_date(),
         );
         for v in vehicles(s) {

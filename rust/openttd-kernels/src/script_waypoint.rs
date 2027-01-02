@@ -39,7 +39,7 @@ fn get_valid_waypoint(shared: &Services, waypoint_id: StationID) -> Option<*mut 
     if !enforce_deity_or_company_mode_valid(shared) {
         return None;
     }
-    let wp = Waypoint::get_if_valid(shared, waypoint_id);
+    let wp = Waypoint::get_if_valid(waypoint_id);
     is_usable(wp).then_some(wp)
 }
 

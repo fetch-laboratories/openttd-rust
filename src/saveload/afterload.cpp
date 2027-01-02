@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../viewport_func.h"
-#include "../linkgraph/linkgraphschedule.h"
 #include "../newgrf.h"
 #include "../newgrf_config.h"
 #include "../script/script_gui.h"
@@ -88,7 +87,6 @@ static const OpenTTDSaveLoadServices &GetRustSaveLoadServices() noexcept
 		.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
 		.old_loader = &GetRustOldLoaderServices(),
 		.orders = &GetRustOrdersLeaves(),
-		.schedule = &LinkGraphSchedule::services,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

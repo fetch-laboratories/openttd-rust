@@ -211,7 +211,6 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     });
     let shared = crate::services::Services {
         map: crate::map_func::fixture::statics(),
-        station_pool: stations.slot(),
         vehicle_pool: crate::test_kit::TestVehicles::leaked([VehicleRef::of(vehicle)]),
         ..crate::test_tables::SHARED
     };

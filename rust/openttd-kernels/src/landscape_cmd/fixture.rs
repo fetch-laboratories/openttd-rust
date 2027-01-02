@@ -62,7 +62,7 @@ extern "C" fn local_company() -> u8 {
 /// are reset.
 fn test_map(
     (log_x, log_y): (u32, u32),
-    stations: &TestStations,
+    _stations: &TestStations,
     configure: impl FnOnce(&mut Services),
 ) -> TestMap {
     set_current_company(CompanyID::from_base(0));
@@ -73,7 +73,6 @@ fn test_map(
         s.company_identity = crate::test_kit::company_identity;
         s.road_commands = road_commands;
         s.station_commands = station_commands;
-        s.station_pool = stations.slot();
         s.type_availability = type_availability;
         s.water_services = water_services;
         settings_game().construction.build_on_slopes.set(true);

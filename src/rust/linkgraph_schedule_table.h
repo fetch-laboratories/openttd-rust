@@ -5,9 +5,7 @@
 #include "linkgraph_schedule_ffi.h"
 #include "service_defaults.hpp"
 
-struct OpenTTDLiveGraphServices;
 struct OpenTTDSharedServices;
 struct OpenTTDStationLinks;
-struct OpenTTDStationServices;
 #include "abi-table-linkgraph_schedule.h"
 #endif /* RUST_LINKGRAPH_SCHEDULE_TABLE_H */

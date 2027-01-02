@@ -130,9 +130,7 @@ pub fn reset_landscape() {
 
     // Delete all station signs
     let session = (crate::command_post::services().session)();
-    // SAFETY: The session's table names the process-lifetime table of the stations.
-    let stations = unsafe { &*session.station };
-    for st in BaseStation::iterate(shared()) {
+    for st in BaseStation::iterate() {
         // There can be buoys, remove them
         let tile = base_station_base::xy(st);
         if World::new(shared()).is_buoy_tile(tile) {
@@ -141,7 +139,8 @@ pub fn reset_landscape() {
             CmdLandscapeClear { tile }.run(flags, |_, ()| ());
         }
         if !base_station_base::is_in_use(st) {
-            (stations.delete_station)(st);
+            // SAFETY: `st` is a live station in `STATION_POOL`, not read after deletion.
+            unsafe { crate::station_lifecycle::delete_station(shared(), st) };
         }
     }
 

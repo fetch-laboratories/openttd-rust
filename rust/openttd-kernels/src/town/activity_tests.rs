@@ -24,7 +24,6 @@ fn active_stations_raise_the_rating_and_idle_ones_lower_it() {
     let mut stations = TestStations::new();
     let map = TestMap::new(6, 6).with_shared(|s| {
         s.company_identity = crate::test_kit::company_identity;
-        s.station_pool = stations.slot();
     });
     let s = map.shared();
     crate::station::spatial::rebuild_station_kdtree(s);

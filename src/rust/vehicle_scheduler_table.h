@@ -6,7 +6,6 @@
 
 struct Vehicle;
 struct OpenTTDSharedServices;
-struct OpenTTDStationServices;
 struct OpenTTDStationLoading;
 struct OpenTTDFleetTransactionServices;
 struct OpenTTDFleetGroupServices;
@@ -25,7 +24,6 @@ struct OpenTTDVehicleSchedulerTables {
 	OpenTTDCommandCost *refit_temporary;
 	OpenTTDRoadCommandSlot *road_slot; ///< The session frame's road command slot for the vehicle tick; null on calendar day.
 	const OpenTTDVehicleSchedulerServices *scheduler;
-	const OpenTTDStationServices *station;
 	const OpenTTDFleetTransactionServices *transaction;
 	const OpenTTDVehicleVisits *visits;
 };

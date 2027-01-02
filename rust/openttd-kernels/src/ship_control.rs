@@ -514,7 +514,7 @@ pub(crate) fn get_order_station_location(v: Ship, station: StationID) -> TileInd
     }
 
     let runtime = crate::newgrf_airport::runtime();
-    let st = Station::get(runtime.shared(), station);
+    let st = Station::get(station);
     if crate::vehicle_func::can_vehicle_use_station(v.v, st, runtime) {
         base_station_base::xy(st)
     } else {
@@ -1042,10 +1042,8 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                             && t.world().is_docking_tile(gp.new_tile)
                         {
                             /* Process station in the orderlist. */
-                            let st = Station::get(
-                                t.ss,
-                                v.v.current_order().get_destination().to_station_id(),
-                            );
+                            let st =
+                                Station::get(v.v.current_order().get_destination().to_station_id());
                             let index = base_station_base::index(st);
                             // SAFETY: The live station's docking area, read in place.
                             let docking_station =

@@ -1052,7 +1052,7 @@ pub(crate) fn find_water_region_path(
 
     if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
         let station_id = v.v.current_order().get_destination().to_station_id();
-        let station = BaseStation::get(v.s, station_id);
+        let station = BaseStation::get(station_id);
         for tile in BaseStation::get_tile_area(station, StationType::Dock).tiles(v.world.dimensions)
         {
             if v.world.is_docking_tile(tile) && is_ship_destination_tile(&v.world, tile, station_id)

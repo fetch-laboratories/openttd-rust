@@ -394,7 +394,7 @@ pub(crate) fn after_load_company_stats(s: &Services) {
     }
 
     /* Collect airport count. */
-    for st in Station::iterate(s) {
+    for st in Station::iterate() {
         let owner = base_station_base::owner(st);
         if base_station_base::facilities(st).test(StationFacility::Airport)
             && crate::company_base::is_valid_id(owner)

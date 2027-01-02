@@ -660,7 +660,7 @@ mod tests {
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         }));
-        let (_, st) = crate::test_kit::TestStations::one(
+        let (_stations, st) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(7),
             |_| (),
         );
@@ -749,7 +749,7 @@ mod tests {
             newgrf: newgrf(),
             ..crate::test_tables::VEHICLE
         });
-        let (_, st) = crate::test_kit::TestStations::one(
+        let (_stations, st) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(7),
             |_| (),
         );

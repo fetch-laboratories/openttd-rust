@@ -235,7 +235,7 @@ pub(crate) fn update_old_aircraft(vs: &VehicleServices) {
     let map = World::new(shared).dimensions;
 
     /* set airport_flags to 0 for all airports just to be sure */
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         Airport::set_blocks(st, AirportBlocks::from_base(0)); // reset airport
     }
 
@@ -279,7 +279,7 @@ pub(crate) fn update_old_aircraft(vs: &VehicleServices) {
 
     /* Clear aircraft from loading vehicles, if we bumped them into the air. */
     let payments = vs.visits().loading.storage().payment();
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         // SAFETY: The live station's queue, whose entries hold live vehicles; an erased entry is
         // not named again. The payment is the vehicle's own, null or live.
         unsafe {
@@ -623,10 +623,7 @@ fn delete_ufo_of_a_taken_target(vs: &VehicleServices, v: VehicleRef) -> bool {
 }
 
 /// `AfterLoadVehiclesPhase2`: called after load for phase 2 of vehicle initialisation.
-#[expect(
-    unsafe_code,
-    reason = "field-sized store to the live train and the aircraft table's rotor image slot"
-)]
+#[expect(unsafe_code, reason = "field-sized store to the live train's cache")]
 #[expect(
     clippy::cast_possible_wrap,
     reason = "`trip_occupancy = CalcPercentVehicleFilled(..)` converts uint8_t to int8_t"
@@ -639,7 +636,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
     for v in iterate_vehicles(vs, None) {
         native_assert!(v.first_link().is_some());
 
-        let filled = crate::vehicle::visits::percent_filled(v, None, vs.visits());
+        let filled = crate::vehicle::visits::percent_filled(v, None);
         v.set_trip_occupancy(filled as i8);
 
         match v.r#type() {

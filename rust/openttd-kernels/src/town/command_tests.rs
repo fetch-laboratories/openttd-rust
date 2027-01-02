@@ -175,7 +175,7 @@ pub(super) struct Fixture {
 }
 impl Fixture {
     /// The tables, with `stations` as the station pool.
-    pub(super) fn new(stations: &TestStations) -> Self {
+    pub(super) fn new(_stations: &TestStations) -> Self {
         set_current_company(COMPANY);
         LOCAL.set(true);
         let economy = &settings_game().economy;
@@ -211,7 +211,6 @@ impl Fixture {
             .with_shared(|s| {
                 s.company_identity = company_identity;
                 s.local_company = local_company;
-                s.station_pool = stations.slot();
                 s.water_services = water_services;
                 s.station_commands = station_commands;
                 s.station_catchment = station_catchment;

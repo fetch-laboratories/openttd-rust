@@ -132,15 +132,15 @@ pub(super) fn sign_maxwidth() -> i32 {
 }
 
 /// `RebuildViewportKdtree`.
-pub(crate) fn rebuild_viewport_kdtree(s: &Shared) {
+pub(crate) fn rebuild_viewport_kdtree(_s: &Shared) {
     let mut signs = Vec::with_capacity(
-        BaseStation::get_num_items(s) + TOWN_POOL.num_items() + SIGN_POOL.num_items(),
+        BaseStation::get_num_items() + TOWN_POOL.num_items() + SIGN_POOL.num_items(),
     );
-    signs.extend(Station::iterate(s).map(|st| {
+    signs.extend(Station::iterate().map(|st| {
         let id = ItemID::Station(base_station_base::index(st));
         (id, base_station_base::sign(st))
     }));
-    signs.extend(Waypoint::iterate(s).map(|wp| {
+    signs.extend(Waypoint::iterate().map(|wp| {
         let id = ItemID::Waypoint(base_station_base::index(wp));
         (id, base_station_base::sign(wp))
     }));

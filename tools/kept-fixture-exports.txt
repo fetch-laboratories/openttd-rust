@@ -72,7 +72,6 @@ openttd_rust_session_state_loop_abi | tools/simulation/session-console.cpp | #73
 openttd_rust_session_switch_abi | tools/simulation/session-console.cpp | #736
 openttd_rust_station_airport_get_num_hangars | tools/simulation/vehicle-record-fixture.hpp | #736
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #1775
-openttd_rust_station_rebuild_index | src/tests/station_service.cpp | #1502
 openttd_rust_storage_delete | tools/simulation/storage-fixture.hpp | #736
 openttd_rust_storage_new | tools/simulation/storage-fixture.hpp | #736
 openttd_rust_storage_store | tools/simulation/storage-fixture.hpp | #736

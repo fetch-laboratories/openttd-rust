@@ -628,7 +628,6 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
             company_identity: crate::test_kit::company_identity,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
-            station_pool: stations.slot(),
             ..tt::SHARED
         },
     );
@@ -811,7 +810,6 @@ fn depot_tables() -> (TestCompanies, &'static VehicleServices) {
             company_identity: crate::test_kit::no_companies,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
-            station_pool: tt::NO_STATIONS,
             ..tt::SHARED
         },
     );

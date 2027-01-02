@@ -235,6 +235,39 @@ struct RustPoolView {
 		bool empty() const { return this->begin() == this->end(); }
 	};
 	IterateWrapper Iterate(size_t from = 0) const { return {this, from}; }
+
+	/** Iterator over the valid items of a derived view type, in ascending order, rereading the pool's extent at each step. */
+	template <class TDerived>
+	struct DerivedIterator {
+		typedef TDerived *value_type;
+		typedef size_t difference_type;
+		typedef std::forward_iterator_tag iterator_category;
+
+		const RustPoolView *pool;
+		size_t index;
+
+		DerivedIterator(const RustPoolView *pool, size_t index) : pool(pool), index(index) { this->ValidateIndex(); }
+		bool operator==(const DerivedIterator &other) const { return this->index == other.index; }
+		TDerived *operator*() const { return TDerived::Get(this->index); }
+		DerivedIterator &operator++() { this->index++; this->ValidateIndex(); return *this; }
+
+	private:
+		void ValidateIndex()
+		{
+			while (this->index < this->pool->GetPoolSize() && !TDerived::IsValidID(this->index)) this->index++;
+			if (this->index >= this->pool->GetPoolSize()) this->index = Tindex::End().base();
+		}
+	};
+	template <class TDerived>
+	struct DerivedIterateWrapper {
+		const RustPoolView *pool;
+		size_t from;
+		DerivedIterator<TDerived> begin() const { return {this->pool, this->from}; }
+		DerivedIterator<TDerived> end() const { return {this->pool, Tindex::End().base()}; }
+		bool empty() const { return this->begin() == this->end(); }
+	};
+	template <class TDerived>
+	DerivedIterateWrapper<TDerived> IterateDerived(size_t from = 0) const { return {this, from}; }
 };
 
 /** The place in PoolBase's registration, for PoolBase::Clean, of a pool with no C++ shell. */

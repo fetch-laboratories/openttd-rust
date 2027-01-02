@@ -17,41 +17,6 @@ use crate::test_kit::{TestStations, leak};
 use crate::town::record::fixture::TestTowns;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
-use std::cell::RefCell;
-
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static STATIONS: RefCell<Option<TestStations>> = const { RefCell::new(None) };
-}
-
-/// `new Waypoint(tile)` at the lowest free index of the fixture pool.
-extern "C" fn new_waypoint(tile: u32) -> *mut BaseStation {
-    STATIONS.with_borrow_mut(|stations| {
-        let stations = stations.as_mut().expect("fixture pool");
-        let shared = Services {
-            station_pool: stations.slot(),
-            ..crate::test_tables::SHARED
-        };
-        let index = (0..StationID::End.base())
-            .map(StationID::from_base)
-            .find(|&index| BaseStation::get_if_valid(&shared, index).is_null())
-            .expect("a free index");
-        stations.add(index, |wp| {
-            base_station_base::set_xy(wp, TileIndex::from_base(tile));
-            base_station_base::add_facilities(
-                wp,
-                StationFacilities::from_element(StationFacility::Waypoint),
-            );
-        })
-    })
-}
-
-extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-    leak(crate::station_cmd::CommandServicesTable {
-        new_waypoint,
-        ..crate::test_tables::STATION_COMMANDS
-    })
-}
 
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     leak(crate::test_tables::CATCHMENT)
@@ -64,6 +29,7 @@ struct Fixture {
     codec: TestCodec,
     town: *mut Town,
     _towns: TestTowns,
+    _stations: TestStations,
     vehicles: Vehicles,
     shared: &'static Services,
 }
@@ -92,12 +58,9 @@ impl Fixture {
             // The waypoints lie on the map's playable northern edge.
             sprite_groups: test_sprite_groups,
             station_catchment,
-            station_commands,
-            station_pool: stations.slot(),
             vehicle_pool: vehicle_pool(),
             ..crate::test_tables::SHARED
         });
-        STATIONS.set(Some(stations));
         let w = World::new(shared);
         for tile in [10, 20] {
             w.set_tile_owner(TileIndex::from_base(tile), Owner::from_base(2));
@@ -109,6 +72,7 @@ impl Fixture {
             codec,
             town,
             _towns: towns,
+            _stations: stations,
             vehicles,
             shared,
         }
@@ -147,7 +111,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        STATIONS.take();
         reset_old_waypoints();
         reset_old_names();
     }
@@ -191,7 +154,7 @@ fn old_rail_waypoints_become_waypoints() {
     let w = World::new(fixture.shared);
     for (index, tile, axis) in [(1, 10, 1), (2, 20, 0)] {
         let (id, tile) = (StationID::from_base(index), TileIndex::from_base(tile));
-        let wp = base_station_base::Waypoint::get_if_valid(fixture.shared, id);
+        let wp = base_station_base::Waypoint::get_if_valid(id);
         assert!(!wp.is_null(), "waypoint {index}");
         assert_eq!(base_station_base::xy(wp), tile);
         assert_eq!(base_station_base::town(wp), fixture.town.cast_const());

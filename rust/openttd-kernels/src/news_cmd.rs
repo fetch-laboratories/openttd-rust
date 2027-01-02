@@ -57,7 +57,7 @@ fn is_valid_news_reference(shared: &Services, reference: NewsReference) -> bool 
         NewsReference::Vehicle(v) => {
             crate::orders::vehicle_get_if_valid(v, crate::command_post::vehicles().orders).is_some()
         }
-        NewsReference::Station(s) => Station::is_valid_id(shared, s),
+        NewsReference::Station(s) => Station::is_valid_id(s),
         NewsReference::Industry(i) => INDUSTRY_POOL.get_if_valid(i).is_some(),
         NewsReference::Town(t) => TOWN_POOL.get_if_valid(t).is_some(),
         NewsReference::Engine(e) => {

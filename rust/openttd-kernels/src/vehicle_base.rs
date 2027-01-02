@@ -182,7 +182,7 @@ pub(crate) fn find_closest_depot(
                 ClosestDepot::default()
             } else {
                 if st.is_null() {
-                    st = Station::get(crate::newgrf_airport::runtime().shared(), station);
+                    st = Station::get(station);
                 }
                 ClosestDepot::new(
                     base_station_base::xy(st),

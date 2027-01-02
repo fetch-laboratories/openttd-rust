@@ -966,7 +966,7 @@ pub(crate) unsafe fn cmd_rename_town(
             TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.to_underlying(),
             false,
         );
-        crate::base_station_base::clear_all_station_cached_names(f.shared);
+        crate::base_station_base::clear_all_station_cached_names();
         crate::industry::clear_all_industry_cached_names();
         update_all_station_virt_coords(f.shared);
     }
