@@ -60,12 +60,6 @@ witness_blocks! {
         ACTION2_RESEED = 5 => "common_action2.reseed",
         ACTION2_STORAGE = 6 => "common_action2.storage",
     }
-    engine {
-        ENGINE_SYNC = 0 => "engine.sync",
-        ENGINE_RETIRE = 1 => "engine.retire",
-        ENGINE_NEVER_EXPIRE = 2 => "engine.never_expire",
-        ENGINE_CUTOFF = 3 => "engine.cutoff",
-    }
     generation {
         GENERATION_INITIALIZE = 0 => "generation.initialize",
         GENERATION_FIX_SLOPES = 1 => "generation.fix_slopes",

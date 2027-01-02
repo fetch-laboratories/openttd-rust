@@ -18,7 +18,4 @@
 struct CargoSpec;
 struct GRFFile;
 
-SpriteID GetCustomCargoSprite(const CargoSpec *cs);
-CargoType GetCargoTranslation(uint8_t cargo, const GRFFile *grffile, bool usebit = false);
-
 #endif /* NEWGRF_CARGO_H */

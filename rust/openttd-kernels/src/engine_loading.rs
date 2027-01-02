@@ -289,43 +289,11 @@ pub(crate) fn setup_engines(s: &Services) {
     }
 }
 
-/// `EngineOverrideManager::Mappings(type)`: the mappings of one vehicle type, for save/load.
-#[repr(C)]
-pub struct MappingView {
-    /// The first mapping.
-    data: *const EngineIDMapping,
-    /// The number of mappings.
-    size: usize,
-}
-
-/// `_engine_mngr.mappings[type]`, for the kept engine loading console; live until the next
-/// mapping change.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mappings(r#type: u8) -> MappingView {
-    let map = mappings(VehicleType::from_underlying(r#type));
-    MappingView {
-        data: map.as_ptr(),
-        size: map.len(),
-    }
-}
-
 /// `EngineOverrideManager::ClearMapping()`.
 pub(crate) fn clear_mapping() {
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         *mappings(r#type) = Vec::new();
     }
-}
-
-/// [`get_id`] for the engine loading console.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mapping_get(
-    r#type: u8,
-    grf_local_id: u16,
-    grfid: u32,
-) -> u16 {
-    get_id(VehicleType::from_underlying(r#type), grf_local_id, grfid).base()
 }
 
 /* _grf_id_overrides, GetNewEngine and GetNewEngineID (newgrf.cpp) */
@@ -488,31 +456,6 @@ pub(crate) fn get_new_engine(
     );
 
     Some(e)
-}
-
-/// [`get_new_engine`] for `GetNewEngine`'s C++ callers: the engine's record, or null.
-///
-/// # Safety
-/// `file` is the caller's live `NewGRF` file.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_new_engine(
-    s: &Services,
-    file: *const GRFFile,
-    r#type: u8,
-    internal_id: u16,
-    static_access: bool,
-) -> *const Lifecycle {
-    // SAFETY: The caller's contract.
-    let file = unsafe { GRFFileRef::of(s.shared(), file) };
-    get_new_engine(
-        s,
-        file,
-        VehicleType::from_underlying(r#type),
-        internal_id,
-        static_access,
-    )
-    .map_or(std::ptr::null(), EngineRef::as_ptr)
 }
 
 /// `GetNewEngineID`: return the ID of a new engine of the vehicle type `type`, with the
@@ -1498,7 +1441,6 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
 crate::abi::layouts! {
     fn abi_layout;
     "EngineIDMapping" ["engine_loading"] => EngineIDMapping { grfid, internal_id, r#type => type, substitute_id, engine };
-    "OpenTTDEngineMappingView" ["engine_loading"] => MappingView { data, size };
     "OpenTTDNewGRFCargoLabel" ["engine_loading"] => crate::newgrf::CargoLabelChoice { value, mixed };
 }
 

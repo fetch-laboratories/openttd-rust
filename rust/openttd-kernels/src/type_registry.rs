@@ -6,8 +6,8 @@
 //! label lists of `newgrf_railtype.cpp` and `newgrf_roadtype.cpp`, and the list growth of the
 //! `RAIL` and `ROTT` chunks' `Load` (`saveload/labelmaps_sl.cpp`).
 //!
-//! The types, the sorted lists and the four masks are process-wide statics, which C++ reads in
-//! place through references bound at startup. A body resolves an element once with [`railtypes`]
+//! The types, the sorted lists and the four masks are process-wide statics; C++ reads the type
+//! arrays and the road/tram masks in place through references bound at startup. A body resolves an element once with [`railtypes`]
 //! or [`roadtypes`] and reaches its members through [`RailTypeInfoRef`] or [`RoadTypeInfoRef`].
 //! An element never moves, so that a pointer into one stays valid; a reset assigns over it. The
 //! files stay in C++'s `_grf_files` and are read through [`GRFFileRef`].
@@ -19,7 +19,7 @@ use crate::container_func::find_index;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::map_func::{Map, World};
-use crate::newgrf::{GRFFile, GRFFileRef};
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_commons::LabelObject;
 use crate::rail::{
     RailTypeFlag, RailTypeInfo, RailTypeInfoRef, get_rail_type_info, resolve_rail_type_gui_sprites,
@@ -31,16 +31,12 @@ use crate::road::{
 };
 use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel, RoadTypes};
 use crate::services::Services as Shared;
-use crate::services_assert::shared;
 use crate::std_sort;
 use crate::table::railtypes::ORIGINAL_RAILTYPES;
 use crate::table::roadtypes::ORIGINAL_ROADTYPES;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
 use crate::transport_type::TransportType;
-use std::ffi::c_void;
-
-type Handle = *const c_void;
 
 /// `std::span<const RailTypeLabel>`: a `GRFFile::railtype_list`, live until its owner changes.
 #[repr(C)]
@@ -252,20 +248,6 @@ pub extern "C" fn openttd_rust_roadtypes() -> *mut RoadTypeInfo {
     ROADTYPES.get().cast()
 }
 
-/// `_sorted_railtypes`, to which C++ binds a reference; stable for the process.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sorted_railtypes() -> *mut NativeVec<RailType> {
-    SORTED_RAILTYPES.get()
-}
-
-/// `_sorted_roadtypes`, to which C++ binds a reference; stable for the process.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sorted_roadtypes() -> *mut NativeVec<RoadType> {
-    SORTED_ROADTYPES.get()
-}
-
 /// `_sorted_railtypes`, in order. Each step reads the list again.
 pub fn iterate_sorted_railtypes() -> impl Iterator<Item = RailType> {
     let element = |index| with_sorted(&SORTED_RAILTYPES, |list| list.get(index).copied());
@@ -360,6 +342,22 @@ pub(crate) fn exchange_roadtypes_tram(mask: RoadTypes) -> RoadTypes {
     previous
 }
 
+/// Store `mask` to `_railtypes_hidden_mask` for a test's fixture, returning the previous mask.
+#[cfg(test)]
+pub(crate) fn exchange_railtypes_hidden_mask(mask: RailTypes) -> RailTypes {
+    let previous = load(&RAILTYPES_HIDDEN_MASK);
+    store(&RAILTYPES_HIDDEN_MASK, mask);
+    previous
+}
+
+/// Store `mask` to `_roadtypes_hidden_mask` for a test's fixture, returning the previous mask.
+#[cfg(test)]
+pub(crate) fn exchange_roadtypes_hidden_mask(mask: RoadTypes) -> RoadTypes {
+    let previous = load(&ROADTYPES_HIDDEN_MASK);
+    store(&ROADTYPES_HIDDEN_MASK, mask);
+    previous
+}
+
 /// The registry state C++ does not read.
 struct Registry {
     /// `_railtype_list`: the rail type labels of a saved game, in its order.
@@ -383,32 +381,6 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     // SAFETY: No pointer into the state is published, and the borrow ends before any service
     // call.
     f(unsafe { &mut *REGISTRY.get() })
-}
-
-/// The handle of a file an FFI entry or `_raw` adapter receives, or `None` for the null file
-/// the original tests for. A null file resolves no table, as the original's test reads none.
-#[allow(unsafe_code, reason = "the caller's live file")]
-fn grf_file(file: Handle) -> Option<GRFFileRef<'static>> {
-    if file.is_null() {
-        return None;
-    }
-    // SAFETY: Each FFI entry and `_raw` adapter receives a null or live `GRFFile` (its callers'
-    // contract), and this one is not null.
-    unsafe { GRFFileRef::new(shared(), file.cast::<GRFFile>()) }
-}
-
-/// `&_railtypes_hidden_mask`, which C++ binds its reference to.
-#[allow(unsafe_code, reason = "export; C++ binds a reference to the global")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_hidden_mask() -> *mut u64 {
-    RAILTYPES_HIDDEN_MASK.get().cast()
-}
-
-/// `&_roadtypes_hidden_mask`, which C++ binds its reference to.
-#[allow(unsafe_code, reason = "export; C++ binds a reference to the global")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_hidden_mask() -> *mut u64 {
-    ROADTYPES_HIDDEN_MASK.get().cast()
 }
 
 /// `&_roadtypes_road`, which C++ binds its reference to.
@@ -949,50 +921,6 @@ pub(crate) fn set_current_road_type_label_list() {
 /// `ClearRoadTypeLabelList`.
 pub(crate) fn clear_road_type_label_list() {
     with_registry(|r| r.roadtype_list.clear());
-}
-
-/* Shims for the C++ facades. */
-
-/// Shim for `GetRailTypeByLabel`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_by_label(label: u32, alternate: bool) -> u8 {
-    get_rail_type_by_label(RailTypeLabel::from_base(label), alternate).to_underlying()
-}
-
-/// Shim for `GetRoadTypeByLabel`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_by_label(label: u32, alternate: bool) -> u8 {
-    get_road_type_by_label(RoadTypeLabel::from_base(label), alternate).to_underlying()
-}
-
-/// Shim for `GetRailTypeTranslation`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_translate(rt: u8, file: Handle) -> u8 {
-    get_rail_type_translation(rt, grf_file(file)).to_underlying()
-}
-
-/// Shim for `GetRoadTypeTranslation`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_translate(rtt: RoadTramType, rt: u8, file: Handle) -> u8 {
-    get_road_type_translation(rtt, rt, grf_file(file)).to_underlying()
-}
-
-/// Shim for `GetReverseRailTypeTranslation`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_reverse(rt: u8, file: Handle) -> u8 {
-    get_reverse_rail_type_translation(RailType::from_underlying(rt), grf_file(file))
-}
-
-/// Shim for `GetReverseRoadTypeTranslation`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_reverse(rt: u8, file: Handle) -> u8 {
-    get_reverse_road_type_translation(RoadType::from_underlying(rt), grf_file(file))
 }
 
 /// `AfterLoadLabelMaps` (`labelmaps_sl.cpp`): perform rail type and road type conversion if

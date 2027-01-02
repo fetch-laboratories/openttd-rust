@@ -204,7 +204,6 @@ add_files(
     newgrf_badge_type.h
     newgrf_callbacks.h
     newgrf_canal.h
-    newgrf_cargo.cpp
     newgrf_cargo.h
     newgrf_class.h
     newgrf_class_func.h
@@ -226,11 +225,9 @@ add_files(
     newgrf_object.cpp
     newgrf_object.h
     newgrf_properties.h
-    newgrf_railtype.cpp
     newgrf_railtype.h
     newgrf_roadstop.cpp
     newgrf_roadstop.h
-    newgrf_roadtype.cpp
     newgrf_roadtype.h
     newgrf_sound.h
     newgrf_spritegroup.cpp
@@ -273,7 +270,6 @@ add_files(
     pbs.cpp
     progress.h
     querystring_gui.h
-    rail.cpp
     rail.h
     rail_cmd.cpp
     rail_cmd.h
@@ -282,7 +278,6 @@ add_files(
     rail_type.h
     random_access_file_type.h
     rev.h
-    road.cpp
     road.h
     road_cmd.cpp
     road_cmd.h

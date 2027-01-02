@@ -5,7 +5,7 @@
  * vectors Rust frees. FixtureGRFFile starts zeroed and frees its specs and vectors in the
  * candidate, FixtureAssign (sprite-group-fixture.hpp) copies a list into a member by its elements, and FixtureGetParam
  * is GRFFile::GetParam's bounds-checked read. The badges are a Rust record and vector in the
- * candidate (newgrf_badge.rs): FixtureGetOrCreateBadge, FixtureGetBadgeByLabel,
+ * candidate (newgrf_badge.rs): FixtureGetBadgeByLabel,
  * FixtureBadgeSpriteGroup and FixtureBadgeLabel stand for the original functions and member
  * types the candidate no longer declares.
  */
@@ -28,8 +28,6 @@ struct FixtureGRFFile : GRFFile {
 	FixtureGRFFile &operator=(const FixtureGRFFile &) = delete;
 	~FixtureGRFFile() { openttd_test_grf_file_drop(&GetRustSharedServices(), this); }
 };
-/** GetOrCreateBadge(label).index: the index of the badge with `label`, created if absent. */
-inline BadgeID FixtureGetOrCreateBadge(std::string_view label) { return BadgeID{openttd_rust_badge_get_or_create(reinterpret_cast<const uint8_t *>(label.data()), label.size())}; }
 /** GetBadgeByLabel: the badge with `label`, or nullptr. */
 inline const Badge *FixtureGetBadgeByLabel(std::string_view label)
 {
@@ -52,7 +50,6 @@ inline GRFFile *GetFileByGRFID(uint32_t grfid)
 }
 #else
 using FixtureGRFFile = GRFFile;
-inline BadgeID FixtureGetOrCreateBadge(std::string_view label) { return GetOrCreateBadge(label).index; }
 inline const Badge *FixtureGetBadgeByLabel(std::string_view label) { return GetBadgeByLabel(label); }
 inline const SpriteGroup *FixtureBadgeSpriteGroup(const Badge &badge, GrfSpecFeature feature) { return badge.grf_prop.GetSpriteGroup(feature); }
 inline std::string_view FixtureBadgeLabel(const Badge &badge) { return badge.label; }

@@ -34,7 +34,6 @@ void openttd_test_engine_bindings_drop(OpenTTDEngineBindings *);
 void openttd_test_engine_sprites_clear(RustVector<OpenTTDEngineCargoBinding> *);
 void openttd_test_engine_sprite(const OpenTTDEngine *, CargoType, const SpriteGroup *);
 }
-using FixtureEngineGRFProps = OpenTTDEngineGRFProps;
 inline bool operator==(const OpenTTDEngineCargoBinding &a, const OpenTTDEngineCargoBinding &b) { return a.cargo == b.cargo && a.group == b.group; }
 template <typename T, typename R> inline bool operator==(const RustVector<T> &a, const R &b) { return std::ranges::equal(a, b); }
 /** Deep copies only fixture snapshots; shell and pool ownership never enter the snapshot. */
@@ -62,13 +61,10 @@ template <typename T> struct FixtureEngineBackup {
 };
 inline void FixtureClearEngineSprites(Engine *e) { openttd_test_engine_sprites_clear(&EngineBindings(e).grf_prop.spritegroups); }
 inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { openttd_test_engine_sprite(&EngineFields(e), cargo, group); }
-inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { FixtureAssign(EngineBindings(e).badges, badges); }
 #else
-using FixtureEngineGRFProps = CargoGRFFileProps;
 template <typename T> using FixtureEngineBackup = Backup<T>;
 inline void FixtureClearEngineSprites(Engine *e) { e->grf_prop.spritegroups.clear(); }
 inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { e->grf_prop.SetSpriteGroup(cargo, group); }
-inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { e->badges.assign(badges.begin(), badges.end()); }
 #endif
 /** The capacity of an engine in the purchase list. */
 inline uint FixtureEngineCapacity(const Engine *engine)
@@ -77,42 +73,6 @@ inline uint FixtureEngineCapacity(const Engine *engine)
 	return openttd_rust_engine_capacity(&GetRustEngineCapabilitiesServices(), &engine->Record(), nullptr, nullptr);
 #else
 	return engine->DetermineCapacity(nullptr);
-#endif
-}
-/** Whether an engine can carry something. */
-inline bool FixtureEngineCanCarryCargo(const Engine *engine)
-{
-#ifdef WITH_RUST
-	return openttd_rust_engine_can_carry_abi(&GetRustEngineCapabilitiesServices(), &engine->Record()) != 0;
-#else
-	return engine->CanCarryCargo();
-#endif
-}
-/** Whether an engine is enabled. */
-inline bool FixtureEngineEnabled(const Engine *engine)
-{
-#ifdef WITH_RUST
-	return openttd_rust_engine_enabled_abi(&engine->Record()) != 0;
-#else
-	return engine->IsEnabled();
-#endif
-}
-/** The cost of a new engine. */
-inline Money FixtureEngineCost(const Engine *engine)
-{
-#ifdef WITH_RUST
-	return openttd_rust_engine_cost(&GetRustEngineCapabilitiesServices(), &engine->Record());
-#else
-	return engine->GetCost();
-#endif
-}
-/** The life length in days of a vehicle of an engine. */
-inline TimerGameCalendar::Date FixtureEngineLifeLength(const Engine *engine)
-{
-#ifdef WITH_RUST
-	return TimerGameCalendar::Date{openttd_rust_engine_life_days(&engine->Record())};
-#else
-	return engine->GetLifeLengthInDays();
 #endif
 }
 inline const SpriteGroup *FixtureEngineSprite(const Engine *engine, CargoType cargo)

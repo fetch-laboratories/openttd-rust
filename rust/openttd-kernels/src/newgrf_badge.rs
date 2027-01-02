@@ -719,22 +719,6 @@ pub extern "C" fn openttd_rust_badge_classes() -> *mut NativeVec<BadgeID> {
     CLASSES.get()
 }
 
-/// `GetOrCreateBadge(label).index`, for the fixtures that create badges (#736).
-///
-/// # Safety
-/// `label` holds `size` live bytes.
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_badge_get_or_create(label: *const u8, size: usize) -> u32 {
-    let label = if size == 0 {
-        &[][..]
-    } else {
-        // SAFETY: The caller's contract.
-        unsafe { std::slice::from_raw_parts(label, size) }
-    };
-    read_field!(get_or_create_badge(label), index).base()
-}
-
 /// Test support: the badges a test fills.
 #[cfg(test)]
 pub(crate) mod testing {

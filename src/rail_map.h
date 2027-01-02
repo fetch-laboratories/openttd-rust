@@ -60,16 +60,6 @@ enum class RailTileType : uint8_t {
 }
 
 /**
- * Gets the rail type of the given tile
- * @param t the tile to get the rail type from
- * @return the rail type of the tile
- */
-inline RailType GetRailType(Tile t)
-{
-	return (RailType)GB(t.m8(), 0, 6);
-}
-
-/**
  * Sets the rail type of the given tile
  * @param t the tile to set the rail type of
  * @param r the new rail type for the tile
@@ -78,8 +68,6 @@ inline void SetRailType(Tile t, RailType r)
 {
 	SB(t.m8(), 0, 6, r);
 }
-
-RailType GetTileRailType(Tile tile);
 
 /** The ground 'under' the rail */
 enum class RailGroundType : uint8_t {

@@ -1327,17 +1327,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_new(filename: ByteSpan) -> *mut
     new_config(GRFConfig::new(NativeVec::from_vec(filename)))
 }
 
-/// `std::make_unique<GRFConfig>(config)`: the copy constructor.
-///
-/// # Safety
-/// `config` names a live config.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live config")]
-pub unsafe extern "C" fn openttd_rust_grf_config_clone(config: *const GRFConfig) -> *mut GRFConfig {
-    // SAFETY: This function's contract.
-    new_config(unsafe { &*config }.clone())
-}
-
 /// `delete config`, for `GRFConfigPtr`'s deleter.
 ///
 /// # Safety
@@ -1390,13 +1379,6 @@ pub extern "C" fn openttd_rust_grfconfig_newgame() -> *mut GRFConfigList {
     GRFCONFIG_NEWGAME.get()
 }
 
-/// `&_grfconfig_static`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export of the process-wide list's address")]
-pub extern "C" fn openttd_rust_grfconfig_static() -> *mut GRFConfigList {
-    GRFCONFIG_STATIC.get()
-}
-
 /// `list.insert(list.begin() + position, std::move(config))`.
 ///
 /// # Safety
@@ -1434,32 +1416,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_erase(
 #[expect(unsafe_code, reason = "export over the caller's live list")]
 pub unsafe extern "C" fn openttd_rust_grf_config_list_clear(list: *mut GRFConfigList) {
     clear_grf_config_list(list);
-}
-
-/// `AppendStaticGRFConfigs`.
-///
-/// # Safety
-/// `dst` names a live list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live list")]
-pub unsafe extern "C" fn openttd_rust_grf_config_list_append_static(dst: *mut GRFConfigList) {
-    append_static_grf_configs(dst);
-}
-
-/// `FindGRFConfig`; a null `md5sum` is none.
-///
-/// # Safety
-/// A non-null `md5sum` names a live checksum.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live checksum")]
-pub unsafe extern "C" fn openttd_rust_find_grf_config(
-    grfid: u32,
-    mode: FindGRFConfigMode,
-    md5sum: *const MD5Hash,
-    desired_version: u32,
-) -> *const GRFConfig {
-    // SAFETY: This function's contract.
-    find_grf_config(grfid, mode, unsafe { md5sum.as_ref() }, desired_version)
 }
 
 /// `GetGRFConfig`.

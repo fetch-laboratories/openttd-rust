@@ -13,8 +13,4 @@
 #include "road.h"
 #include "newgrf_commons.h"
 
-RoadType GetRoadTypeTranslation(RoadTramType rtt, uint8_t tracktype, const GRFFile *grffile);
-uint8_t GetReverseRoadTypeTranslation(RoadType roadtype, const GRFFile *grffile);
-
-
 #endif /* NEWGRF_ROADTYPE_H */

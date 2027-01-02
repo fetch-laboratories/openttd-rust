@@ -18,8 +18,6 @@ extern "C" const GRFTextList *openttd_test_grf_text_wrapper_list(const GRFTextWr
 using FixtureGRFConfigPtr = GRFConfigPtr;
 /** `std::make_unique<GRFConfig>(filename)`. */
 inline FixtureGRFConfigPtr FixtureMakeGRFConfig(std::string_view filename) { return MakeGRFConfig(filename); }
-/** `std::make_unique<GRFConfig>(config)`, the copy constructor. */
-inline FixtureGRFConfigPtr FixtureCopyGRFConfig(const GRFConfig &config) { return MakeGRFConfig(config); }
 /** `list.push_back(std::move(config))`. */
 inline void FixtureAppend(GRFConfigList &list, FixtureGRFConfigPtr &&config) { InsertGRFConfig(list, list.size(), std::move(config)); }
 /** `list.pop_back()`. */
@@ -51,7 +49,6 @@ inline void FixtureEraseGRFConfigs(GRFConfigList &list, Predicate predicate)
 #else
 using FixtureGRFConfigPtr = std::unique_ptr<GRFConfig>;
 inline FixtureGRFConfigPtr FixtureMakeGRFConfig(std::string_view filename) { return std::make_unique<GRFConfig>(std::string(filename)); }
-inline FixtureGRFConfigPtr FixtureCopyGRFConfig(const GRFConfig &config) { return std::make_unique<GRFConfig>(config); }
 inline void FixtureAppend(GRFConfigList &list, FixtureGRFConfigPtr &&config) { list.push_back(std::move(config)); }
 inline void FixturePopBack(GRFConfigList &list) { list.pop_back(); }
 inline GRFConfig *FixtureBack(GRFConfigList &list) { return list.back().get(); }

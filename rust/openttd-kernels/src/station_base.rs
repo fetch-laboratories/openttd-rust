@@ -723,42 +723,6 @@ pub(crate) fn airport_tile_of<'w>(
         .filter(|airport_tile| airport_tile.station_index() == index)
 }
 
-/// `st->airport.GetHangarTile(hangar_num)`, for C++'s hangar window and scripts.
-///
-/// # Safety
-/// `st` is a live station's record.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and borrows the airport's spec"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_tile(
-    st: *const BaseStation,
-    hangar_num: u32,
-) -> u32 {
-    let (airport, spec) = AirportHangars::of_station(st, crate::newgrf_airport::runtime());
-    // SAFETY: The module's contract: a live spec, which nothing changes during the call.
-    airport
-        .get_hangar_tile(hangar_num, unsafe { &*spec })
-        .base()
-}
-/// `st->airport.GetNumHangars()`, for the kept `vehicle-record-fixture.hpp` (#634).
-///
-/// # Safety
-/// As [`openttd_rust_station_airport_get_hangar_tile`].
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and borrows the airport's spec"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_get_num_hangars(
-    st: *const BaseStation,
-) -> u32 {
-    let spec = station_airport_get_spec(st);
-    // SAFETY: As `openttd_rust_station_airport_get_hangar_tile`.
-    AirportHangars::get_num_hangars(unsafe { &*spec })
-}
-
 #[cfg(test)]
 mod tests {
     use super::{StationID, TileIndex, airport_tile_of, tile_belongs_to_airport};

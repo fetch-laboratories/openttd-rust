@@ -88,13 +88,4 @@ inline TileArea GetStationAirportArea(const Station *st)
 	return TileArea(airport.tile, airport.w, airport.h);
 }
 
-/**
- * Get the first tile of the given hangar of a station's airport.
- * @param st The station.
- * @param hangar_num The hangar to get the location of.
- * @pre The airport has more than hangar_num hangars.
- * @return A tile with the given hangar.
- */
-inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { return TileIndex{openttd_rust_station_airport_get_hangar_tile(&st->Record(), hangar_num)}; }
-
 #endif /* STATION_BASE_H */

@@ -156,9 +156,7 @@ inline size_t FixtureGroupPoolSize() { return SpriteGroup::GetPoolSize(); }
 inline const SpriteGroup *FixtureGetGroup(size_t index) { return SpriteGroup::GetIfValid(index); }
 inline bool FixtureCanAllocateGroups(size_t n = 1) { return SpriteGroup::CanAllocateItem(n); }
 #endif
-/** `std::unique_ptr<T>` of a group of the pool, and `std::make_unique<T>(args...)`. */
+/** `std::unique_ptr<T>` of a group of the pool. */
 template <typename T>
 using FixtureGroupPtr = std::unique_ptr<T, FixtureGroupDeleter>;
-template <typename T, typename... Args>
-inline FixtureGroupPtr<T> FixtureMakeUnique(Args... args) { return FixtureGroupPtr<T>(FixtureNew<T>(args...)); }
 #endif /* SPRITE_GROUP_FIXTURE_HPP */

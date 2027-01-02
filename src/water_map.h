@@ -160,27 +160,6 @@ inline bool IsCoastTile(Tile t)
 }
 
 /**
- * Is it a water tile with a ship depot on it?
- * @param t Water tile to query.
- * @return \c true if it is a ship depot tile.
- * @pre IsTileType(t, MP_WATER)
- */
-inline bool IsShipDepot(Tile t)
-{
-	return GetWaterTileType(t) == WaterTileType::Depot;
-}
-
-/**
- * Is it a ship depot tile?
- * @param t Tile to query.
- * @return \c true if it is a ship depot tile.
- */
-inline bool IsShipDepotTile(Tile t)
-{
-	return IsTileType(t, MP_WATER) && IsShipDepot(t);
-}
-
-/**
  * Set the docking tile state of a tile. This is used by pathfinders to reach their destination.
  * As well as water tiles, half-rail tiles, buoys and aqueduct ends can also be docking tiles.
  * @param t the tile

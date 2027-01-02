@@ -4,11 +4,8 @@
 use super::*;
 use std::fmt::Write;
 
-#[allow(unsafe_code, reason = "the live view of the mappings")]
 fn mapping_snapshot(kind: u8) -> Vec<EngineIDMapping> {
-    let view = openttd_rust_engine_mappings(kind);
-    // SAFETY: Copy the live view before any further registry mutation or thread.
-    unsafe { std::slice::from_raw_parts(view.data, view.size) }.to_vec()
+    mappings(VehicleType::from_underlying(kind)).clone()
 }
 
 fn record_entry(observed: &mut String, operation: &str, entry: EngineIDMapping) {

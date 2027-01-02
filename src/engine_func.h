@@ -15,9 +15,4 @@
 #include "company_type.h"
 #include "timer/timer_game_calendar.h"
 
-bool IsEngineBuildable(EngineID engine, VehicleType type, CompanyID company);
-void SetYearEngineAgingStops();
-void CalcEngineReliability(Engine *e, bool new_month);
-void StartupOneEngine(Engine *e, const TimerGameCalendar::YearMonthDay &aging_ymd, uint32_t seed);
-
 #endif /* ENGINE_FUNC_H */

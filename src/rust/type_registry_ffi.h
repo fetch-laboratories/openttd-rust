@@ -15,17 +15,7 @@ struct OpenTTDRoadTypeInfo;
 extern "C" {
 OpenTTDRailTypeInfo *openttd_rust_railtypes();
 OpenTTDRoadTypeInfo *openttd_rust_roadtypes();
-RustVector<RailType> *openttd_rust_sorted_railtypes();
-RustVector<RoadType> *openttd_rust_sorted_roadtypes();
-uint64_t *openttd_rust_rail_hidden_mask();
-uint64_t *openttd_rust_road_hidden_mask();
 uint64_t *openttd_rust_road_mask();
 uint64_t *openttd_rust_tram_mask();
-RailType openttd_rust_rail_by_label(uint32_t, bool);
-RoadType openttd_rust_road_by_label(uint32_t, bool);
-RailType openttd_rust_rail_translate(uint8_t, const GRFFile *);
-RoadType openttd_rust_road_translate(RoadTramType, uint8_t, const GRFFile *);
-uint8_t openttd_rust_rail_reverse(RailType, const GRFFile *);
-uint8_t openttd_rust_road_reverse(RoadType, const GRFFile *);
 }
 #endif

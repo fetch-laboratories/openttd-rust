@@ -26,8 +26,6 @@
 inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set_next(v->record, next == nullptr ? nullptr : next->record); }
 /* A station's airport and goods, whose C++ methods the candidate has as functions. */
 #define FIXTURE_AIRPORT_AREA(st) GetStationAirportArea(st)
-#define FIXTURE_HANGAR_TILE(st, num) GetStationHangarTile(st, num)
-#define FIXTURE_NUM_HANGARS(st) openttd_rust_station_airport_get_num_hangars(&(st)->Record())
 /* A station's name and packets, which the candidate has as views. */
 #define FIXTURE_NAME(st) RustBytesView(FIXTURE_FIELD(st, name))
 #define FIXTURE_CARGO(st, ct) GetCargo(FIXTURE_FIELD(st, goods)[ct])
@@ -52,8 +50,6 @@ constexpr auto FixtureRaw(T value)
 #define FIXTURE_SET_NEXT(v, next) (v)->SetNext(next)
 #define FIXTURE_UPDATE_POSITION(v) (v)->UpdatePosition()
 #define FIXTURE_AIRPORT_AREA(st) ((st)->airport)
-#define FIXTURE_HANGAR_TILE(st, num) ((st)->airport.GetHangarTile(num))
-#define FIXTURE_NUM_HANGARS(st) ((st)->airport.GetNumHangars())
 #define FIXTURE_NAME(st) ((st)->name)
 #define FIXTURE_CARGO(st, ct) ((st)->goods[ct].GetData().cargo)
 #define FIXTURE_NEW_CARGO(st, ct) ((st)->goods[ct].GetOrCreateData().cargo)

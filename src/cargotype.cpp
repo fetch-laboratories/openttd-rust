@@ -22,48 +22,9 @@
 #include "safeguards.h"
 
 CargoSpec (&CargoSpec::array)[NUM_CARGO] = *reinterpret_cast<CargoSpec (*)[NUM_CARGO]>(openttd_rust_cargo_specs());
-RustVector<const CargoSpec *> (&CargoSpec::town_production_cargoes)[NUM_TPE] = openttd_rust_cargo_spec_lists()->town_production_cargoes;
 CargoTypes &_cargo_mask = *openttd_rust_cargo_mask();
-CargoTypes &_standard_cargo_mask = *openttd_rust_standard_cargo_mask();
 
-/**
- * Set up the default cargo types for the given landscape type.
- * @param l Landscape
- */
-void SetupCargoForClimate(LandscapeType l)
-{
-	openttd_rust_cargo_setup(&GetRustSharedServices(), to_underlying(l));
-}
-
-/**
- * Build cargo label map.
- * This is called multiple times during NewGRF initialization as cargos are defined, so that TranslateRefitMask() and
- * GetCargoTranslation(), also used during initialization, get the correct information.
- */
-void BuildCargoLabelMap()
-{
-	openttd_rust_cargo_labels_rebuild();
-}
-
-/**
- * Test if a cargo is a default cargo type.
- * @param cargo_type Cargo type.
- * @returns true iff the cargo type is a default cargo type.
- */
-bool IsDefaultCargo(CargoType cargo_type)
-{
-	return openttd_rust_cargo_is_default(cargo_type);
-}
-
-std::span<uint8_t, NUM_CARGO> _sorted_cargo_types{openttd_rust_cargo_reverse(), NUM_CARGO};
 RustVector<const CargoSpec *> &_sorted_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_cargo_specs;
-std::span<const CargoSpec *> &_sorted_standard_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_standard_cargo_specs; ///< Standard cargo specifications sorted alphabetically by name.
-
-/** Initialize the list of sorted cargo specifications. */
-void InitializeSortedCargoSpecs()
-{
-	openttd_rust_cargo_sort(&GetRustSharedServices());
-}
 
 /**
  * Build comma-separated cargo acceptance string.

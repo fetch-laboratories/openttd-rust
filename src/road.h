@@ -87,11 +87,6 @@ inline bool RoadTypeIsTram(RoadType roadtype)
 	return GetMaskForRoadTramType(RTT_TRAM).Test(roadtype);
 }
 
-inline RoadTramType GetRoadTramType(RoadType roadtype)
-{
-	return RoadTypeIsTram(roadtype) ? RTT_TRAM : RTT_ROAD;
-}
-
 /**
  * Returns a pointer to the Roadtype information for a given roadtype
  * @param roadtype the road type which the information is requested for
@@ -102,10 +97,5 @@ inline const RoadTypeInfo *GetRoadTypeInfo(RoadType roadtype)
 	assert(roadtype < ROADTYPE_END);
 	return &_roadtypes[roadtype];
 }
-
-RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
-
-extern RustVector<RoadType> &_sorted_roadtypes;
-extern RoadTypes &_roadtypes_hidden_mask;
 
 #endif /* ROAD_H */

@@ -6,8 +6,8 @@
 //! The specs and the lists over them are `cargotype.rs`'s and the files `_grf_files`'s; specs and
 //! files are reached through their handles ([`CargoSpecRef`], [`GRFFileRef`]). The registry's
 //! state is process-wide. It is reset and rebuilt only by `NewGRF` loading and language loading,
-//! which run outside the game loop and command execution. C++ reads the two masks, the sort order
-//! and the lists in place. No borrow of the state lasts across a service call.
+//! which run outside the game loop and command execution. C++ reads `_cargo_mask` and
+//! `_sorted_cargo_specs` in place. No borrow of the state lasts across a service call.
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
 use crate::cargotype::{
     CargoClass, CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect,
@@ -29,9 +29,7 @@ use crate::table::cargo_const::default_climate_cargo;
 use crate::table::strings::{
     STR_NEWGRF_INVALID_CARGO, STR_NEWGRF_INVALID_CARGO_ABBREV, STR_NEWGRF_INVALID_CARGO_QUANTITY,
 };
-use std::{collections::BTreeMap, ffi::c_void, ptr};
-
-type Handle = *const c_void;
+use std::{collections::BTreeMap, ptr};
 
 /// `std::span<const CargoLabel>`: a cargo translation table, live while its owner is
 /// unchanged (a `GRFFile`'s `cargo_list`, or one of the registry's two label tables).
@@ -257,25 +255,10 @@ fn services() -> &'static Services {
     unsafe { &*s }
 }
 
-/// The handle of a file an FFI entry receives: `_cur_gps.grffile`, or a
-/// spec's or resolver's `grffile`, which the original dereferences unchecked.
-#[allow(unsafe_code, reason = "the caller's live file")]
-fn grf_file(file: Handle) -> GRFFileRef<'static> {
-    // SAFETY: Each FFI entry receives a live `GRFFile` (its callers'
-    // contract), as the original's dereference requires.
-    unsafe { GRFFileRef::of(services(), file.cast()) }
-}
-
 #[allow(unsafe_code, reason = "export; C++ binds a reference to the global")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_mask() -> *mut u64 {
     global!(cargo_mask: CargoTypes).0.cast()
-}
-
-#[allow(unsafe_code, reason = "export; C++ binds a reference to the global")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_standard_cargo_mask() -> *mut u64 {
-    global!(standard_cargo_mask: CargoTypes).0.cast()
 }
 
 /// `_cargo_mask`: bitmask of cargo types available. This includes phony cargoes like
@@ -290,14 +273,6 @@ pub fn cargo_mask() -> CargoTypes {
 #[must_use]
 pub fn standard_cargo_mask() -> CargoTypes {
     global!(standard_cargo_mask: CargoTypes).load()
-}
-
-#[allow(unsafe_code, reason = "export; C++ binds a span to the global")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_reverse() -> *mut u8 {
-    global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize])
-        .0
-        .cast()
 }
 
 /// `CargoTypeComparator` (`cargotype.h`): comparator to sort cargo types by according to desired
@@ -350,13 +325,6 @@ pub(crate) fn setup_cargo_for_climate(s: &'static Services, l: LandscapeType) {
     build_cargo_label_map();
 }
 
-#[allow(unsafe_code, reason = "export and the caller's process-lifetime table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_setup(s: *const Services, climate: u8) {
-    // SAFETY: The caller passes the process-lifetime shared table.
-    setup_cargo_for_climate(unsafe { &*s }, LandscapeType::from_underlying(climate));
-}
-
 /// `GetClimateDependentCargoTranslationTable`: get default climate-dependent cargo
 /// translation table for a `NewGRF`, used if the `NewGRF` does not provide its own.
 pub(crate) fn get_climate_dependent_cargo_translation_table() -> Labels {
@@ -394,12 +362,6 @@ pub(crate) fn build_cargo_label_map() {
         let index = cs.index();
         with_registry(|r| r.label_map.insert(label, index));
     }
-}
-
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_labels_rebuild() {
-    build_cargo_label_map();
 }
 
 /// `SetBit(_cargo_mask, cargo)`.
@@ -441,12 +403,6 @@ pub(crate) fn is_default_cargo(cargo_type: CargoType) -> bool {
 
     let label = cs.label();
     with_registry(|r| r.default_cargo_labels.contains(&label))
-}
-
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_is_default_abi(cargo: u8) -> u8 {
-    u8::from(is_default_cargo(CargoType::from_base(cargo)))
 }
 
 /// `CargoSpec::town_production_cargoes[tpe]`: the cargo specs of one town production effect.
@@ -614,13 +570,6 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     set_sorted_standard_cargo_specs(data.cast_mut(), usize::from(nb_standard_cargo));
 }
 
-#[allow(unsafe_code, reason = "export and the caller's process-lifetime table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_sort(s: *const Services) {
-    // SAFETY: The caller passes the process-lifetime table.
-    initialize_sorted_cargo_specs(unsafe { &*s });
-}
-
 /// `FinaliseCargoArray`: check for invalid cargoes.
 pub(crate) fn finalise_cargo_array() {
     for index in 0..CargoType::NUM_CARGO.base() {
@@ -642,13 +591,6 @@ pub(crate) fn finalise_cargo_array() {
             cs.set_abbrev(STR_NEWGRF_INVALID_CARGO_ABBREV);
         }
     }
-}
-
-/// Kept for the cargo registry console fixture (#736).
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_finalise() {
-    finalise_cargo_array();
 }
 
 /// `GetCargoTranslationTable`: get the cargo translation table to use for the given GRF file.
@@ -694,12 +636,6 @@ pub fn get_cargo_translation(cargo: u8, grffile: GRFFileRef<'_>, usebit: bool) -
     }
 }
 
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_translate(cargo: u8, file: Handle, usebit: bool) -> u8 {
-    get_cargo_translation(cargo, grf_file(file), usebit).base()
-}
-
 /// `BuildCargoTranslationMap`: construct the cargo mapping, the reverse of a cargo
 /// translation table, for the file being loaded.
 #[allow(
@@ -720,13 +656,6 @@ pub(crate) fn build_cargo_translation_map(grffile: GRFFileRef<'_>) {
             grffile.set_cargo_map(cs.index(), idx as u8);
         }
     }
-}
-
-/// Kept for the cargo registry console fixture (#736).
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_build_inverse(file: Handle) {
-    build_cargo_translation_map(grf_file(file));
 }
 
 /// `CargoResolverObject`: resolver of cargo.
@@ -785,12 +714,6 @@ pub(crate) fn get_custom_cargo_sprite(cs: CargoSpecRef) -> SpriteID {
     }
 
     crate::newgrf_spritegroup::result_sprite(group)
-}
-
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_custom_sprite(spec: *const CargoSpec) -> u32 {
-    get_custom_cargo_sprite(CargoSpecRef::of(spec))
 }
 
 /// `GetCargoCallback`.
@@ -900,8 +823,8 @@ impl Drop for TestCargoRegistry {
 mod tests {
     use super::{
         TestCargoRegistry, cargo_mask, finalise_cargo_array,
-        get_climate_dependent_cargo_translation_table, openttd_rust_cargo_by_label,
-        openttd_rust_cargo_is_default_abi, setup_cargo_for_climate,
+        get_climate_dependent_cargo_translation_table, is_default_cargo,
+        openttd_rust_cargo_by_label, setup_cargo_for_climate,
     };
     use crate::cargo_type::{CargoLabel, CargoType};
     use crate::cargotype::{CargoSpec, INVALID_CARGO_BITNUM, TownProductionEffect, cargo_spec_get};
@@ -987,7 +910,7 @@ mod tests {
                 openttd_rust_cargo_by_label(CargoLabel::CT_FOOD.base()),
                 get_climate_dependent_cargo_translation_table().as_slice()[11],
                 cargo_mask().has_bit(cargo),
-                openttd_rust_cargo_is_default_abi(cargo.base()),
+                is_default_cargo(cargo),
                 cargo_spec_get(cargo).label(),
             )
         };
@@ -1001,7 +924,7 @@ mod tests {
         setup(LandscapeType::Arctic);
         assert_eq!(
             food(),
-            (11, CargoLabel::CT_FOOD, true, 1, CargoLabel::CT_FOOD)
+            (11, CargoLabel::CT_FOOD, true, true, CargoLabel::CT_FOOD)
         );
         setup(LandscapeType::Temperate);
         assert_eq!(
@@ -1010,7 +933,7 @@ mod tests {
                 CargoType::INVALID_CARGO.base(),
                 CargoLabel::CT_INVALID,
                 false,
-                0,
+                false,
                 CargoLabel::CT_INVALID
             )
         );

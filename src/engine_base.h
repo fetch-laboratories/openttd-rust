@@ -35,18 +35,6 @@ public:
 	Engine &operator=(const Engine &) = delete;
 	Engine(VehicleType type, uint16_t local_id);
 
-	Money GetRunningCost() const;
-	uint16_t GetRange() const;
-
-	/**
-	 * Check if the engine is a ground vehicle.
-	 * @return True iff the engine is a train or a road vehicle.
-	 */
-	inline bool IsGroundVehicle() const
-	{
-		return this->Record().type == VEH_TRAIN || this->Record().type == VEH_ROAD;
-	}
-
 	/**
 	 * Retrieve the NewGRF the engine is tied to.
 	 * This is the GRF providing the Action 3.
@@ -56,14 +44,6 @@ public:
 	{
 		return this->Record().bindings.grf_prop.grffile;
 	}
-
-	uint32_t GetGRFID() const;
-
-	struct EngineTypeFilter {
-		VehicleType vt;
-
-		bool operator() (size_t index) { return Engine::Get(index)->Record().type == this->vt; }
-	};
 
 	template <typename T>
 	inline T &VehInfo()
@@ -87,17 +67,6 @@ public:
 		throw std::bad_variant_access{};
 	}
 
-	/**
-	 * Returns an iterable ensemble of all valid engines of the given type
-	 * @param vt the VehicleType for engines to be valid
-	 * @param from index of the first engine to consider
-	 * @return an iterable ensemble of all valid engines of the given type
-	 */
-	static Pool::IterateWrapperFiltered<Engine, EngineTypeFilter> IterateType(VehicleType vt, size_t from = 0)
-	{
-		return Pool::IterateWrapperFiltered<Engine, EngineTypeFilter>(from, EngineTypeFilter{ vt });
-	}
-
 private:
 	RustPoolRecord<EnginePool, Engine, OpenTTDEngineLifecycle, &openttd_rust_engine_destroy> record; ///< The record, bound at #index.
 };
@@ -109,18 +78,9 @@ struct EngineIDMapping {
 	uint8_t substitute_id = 0; ///< The (original) entity ID to use if this GRF is not available (currently not used)
 	EngineID engine{};
 
-	static inline uint64_t Key(uint32_t grfid, uint16_t internal_id) { return static_cast<uint64_t>(grfid) << 32 | internal_id; }
-
-	inline uint64_t Key() const { return Key(this->grfid, this->internal_id); }
-
 	EngineIDMapping() {}
 	EngineIDMapping(uint32_t grfid, uint16_t internal_id, VehicleType type, uint8_t substitute_id, EngineID engine)
 		: grfid(grfid), internal_id(internal_id), type(type), substitute_id(substitute_id), engine(engine) {}
-};
-
-/** Projection to get a unique key of an EngineIDMapping, used for sorting in EngineOverrideManager. */
-struct EngineIDMappingKeyProjection {
-	inline uint64_t operator()(const EngineIDMapping &eid) const { return eid.Key(); }
 };
 
 #endif /* ENGINE_BASE_H */

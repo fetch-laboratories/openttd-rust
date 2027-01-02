@@ -118,16 +118,4 @@ inline const RailTypeInfo *GetRailTypeInfo(RailType railtype)
 	return &_railtypes[railtype];
 }
 
-/**
- * Returns all introduced railtypes for a set of railtypes.
- * @param railtypes Set of railtypes to get the introduced railtypes from.
- * @return Union of all introduced railtypes.
- */
-
-RailType GetRailTypeByLabel(RailTypeLabel label, bool allow_alternate_labels = true);
-
-
-extern RustVector<RailType> &_sorted_railtypes;
-extern RailTypes &_railtypes_hidden_mask;
-
 #endif /* RAIL_H */

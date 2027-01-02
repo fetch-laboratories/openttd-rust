@@ -168,7 +168,6 @@ public:
 	const Engine *GetEngine() const;
 
 	const GRFFile *GetGRF() const;
-	uint32_t GetGRFID() const;
 
 	/**
 	 * Invalidates cached NewGRF variables of all vehicles in the chain (after the current vehicle)
