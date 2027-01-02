@@ -182,6 +182,32 @@ class PortMetricsTests(unittest.TestCase):
         self.assertTrue(stamps)
         self.assertGreaterEqual(min(stamps), started - 1)
 
+    def test_extract_preserves_unchanged_mtimes_and_prunes_removed_files(self) -> None:
+        (self.root / "rust").mkdir(parents=True, exist_ok=True)
+        self.write("rust/a.rs", "fn a() {}\n")
+        self.write("rust/b.rs", "fn b() {}\n")
+        first = self.commit()
+        self.write("rust/b.rs", "fn b2() {}\n")
+        (self.root / "rust/c.rs").write_text("fn c() {}\n")
+        second = self.commit()
+
+        dest = self.root / "synced"
+        arc1 = METRICS.subprocess.check_output(["git", "archive", first], cwd=self.root)
+        arc2 = METRICS.subprocess.check_output(
+            ["git", "archive", second], cwd=self.root
+        )
+        METRICS.extract(arc2, dest)
+        old_a = (dest / "rust/a.rs").stat().st_mtime - 500
+        METRICS.os.utime(dest / "rust/a.rs", (old_a, old_a))
+        before_b = (dest / "rust/b.rs").stat().st_mtime
+        self.assertTrue((dest / "rust/c.rs").is_file())
+
+        # Syncing backward to `first` keeps unchanged `a.rs` mtime, advances `b.rs`, and removes `c.rs`.
+        METRICS.extract(arc1, dest)
+        self.assertAlmostEqual((dest / "rust/a.rs").stat().st_mtime, old_a, places=2)
+        self.assertGreater((dest / "rust/b.rs").stat().st_mtime, before_b)
+        self.assertFalse((dest / "rust/c.rs").exists())
+
     def test_generated_declarations_count_as_glue_and_retire(self) -> None:
         rust = self.root / "rust/openttd-kernels/src"
         rust.mkdir(parents=True)
