@@ -2824,5 +2824,168 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 cp.serve(root / "bin", root / "sess3", 10, {})
 
 
+class NetPreloadIntegrationTests(unittest.TestCase):
+    """Exercise the built `libopenttd_net_preload.so` exports under `LD_PRELOAD`."""
+
+    @unittest.skipUnless(sys.platform == "linux", "LD_PRELOAD test is Linux-only")
+    def test_built_preload_shifted_clock_timeout_and_game_thread_ordering(self) -> None:
+        import struct
+
+        from simulation import preload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            so_path = preload.library(
+                preload.NET_PRELOAD_SOURCE,
+                "openttd_net_preload",
+                root / "preload",
+                dict(os.environ),
+            )
+            clock_file = root / "clock.bin"
+            # Shift CLOCK_MONOTONIC by +10 s so any Condvar/user-clock leak would
+            # stretch the 2 s resolver timeout past 10 s instead of expiring at ~2 s.
+            clock_file.write_bytes(struct.pack("<q", 10))
+            env = {
+                **os.environ,
+                "LD_PRELOAD": str(so_path),
+                "OPENTTD_NET_LOOPBACK": "1",
+                "OPENTTD_NET_CLOCK_FILE": str(clock_file),
+            }
+
+            expiry_script = """
+import ctypes, json, socket, threading
+
+class TimeSpec(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long)]
+
+libc = ctypes.CDLL(None)
+libc.pthread_self.restype = ctypes.c_ulong
+libc.pthread_setname_np.argtypes = [ctypes.c_ulong, ctypes.c_char_p]
+libc.clock_gettime.argtypes = [ctypes.c_int, ctypes.POINTER(TimeSpec)]
+
+game_ready = threading.Event()
+stop_game = threading.Event()
+
+def game_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:game")
+    game_ready.set()
+    stop_game.wait()
+
+gt = threading.Thread(target=game_worker)
+gt.start()
+game_ready.wait()
+
+ts = TimeSpec()
+assert libc.clock_gettime(1, ctypes.byref(ts)) == 0
+shifted = ts.tv_sec + ts.tv_nsec / 1e9
+
+hosts = []
+def resolver_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:resolve")
+    infos = socket.getaddrinfo("localhost", 80, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    hosts.extend(info[4][0] for info in infos)
+
+rt = threading.Thread(target=resolver_worker)
+rt.start()
+rt.join()
+stop_game.set()
+gt.join()
+print(json.dumps({"shifted": shifted, "hosts": hosts}))
+"""
+            started = time.monotonic()
+            proc = subprocess.run(
+                [sys.executable, "-c", expiry_script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            elapsed = time.monotonic() - started
+            data = json.loads(proc.stdout)
+            # Clock interposition shifted CLOCK_MONOTONIC by +10 s, yet the resolver
+            # expired on the unshifted kernel 2 s deadline (not ~12 s).
+            self.assertGreaterEqual(data["shifted"] - started, 8.0)
+            self.assertGreaterEqual(elapsed, 1.8)
+            self.assertLess(elapsed, 4.5)
+            self.assertIn("RESOLVE expired", proc.stderr)
+            self.assertEqual(data["hosts"], ["::1", "127.0.0.1"])
+
+            ordering_script = """
+import ctypes, json, socket, threading, time
+
+class TimeSpec(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long)]
+
+libc = ctypes.CDLL(None)
+libc.pthread_self.restype = ctypes.c_ulong
+libc.pthread_setname_np.argtypes = [ctypes.c_ulong, ctypes.c_char_p]
+libc.clock_gettime.argtypes = [ctypes.c_int, ctypes.POINTER(TimeSpec)]
+
+game_ready = threading.Event()
+turn_now = threading.Event()
+resolver_started = threading.Event()
+resolver_done = threading.Event()
+hosts = []
+
+def game_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:game")
+    game_ready.set()
+    turn_now.wait()
+    ts = TimeSpec()
+    while not resolver_done.is_set():
+        assert libc.clock_gettime(1, ctypes.byref(ts)) == 0
+        time.sleep(0.01)
+
+def resolver_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:resolve")
+    resolver_started.set()
+    infos = socket.getaddrinfo("localhost", 80, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    hosts.extend(info[4][0] for info in infos)
+    resolver_done.set()
+
+gt = threading.Thread(target=game_worker)
+gt.start()
+game_ready.wait()
+
+rt = threading.Thread(target=resolver_worker)
+rt.start()
+resolver_started.wait()
+
+# Display/main thread reads CLOCK_MONOTONIC repeatedly while ottd:game is idle;
+# it must NOT release the resolver barrier.
+ts = TimeSpec()
+for _ in range(12):
+    assert libc.clock_gettime(1, ctypes.byref(ts)) == 0
+    time.sleep(0.02)
+released_by_display = resolver_done.is_set()
+
+# Now let ottd:game take a single clock_gettime turn; resolver must release at once.
+turn_now.set()
+released_by_game = resolver_done.wait(1.0)
+gt.join()
+rt.join()
+print(json.dumps({
+    "released_by_display": released_by_display,
+    "released_by_game": released_by_game,
+    "hosts": hosts,
+}))
+"""
+            proc2 = subprocess.run(
+                [sys.executable, "-c", ordering_script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            data2 = json.loads(proc2.stdout)
+            self.assertFalse(data2["released_by_display"])
+            self.assertTrue(data2["released_by_game"])
+            self.assertEqual(data2["hosts"], ["::1", "127.0.0.1"])
+            self.assertIn("RESOLVE ordered", proc2.stderr)
+            self.assertNotIn("RESOLVE expired", proc2.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

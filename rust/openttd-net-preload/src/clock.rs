@@ -24,7 +24,7 @@ const O_CLOEXEC: c_int = 0x0008_0000;
 const PROT_READ: c_int = 1;
 const MAP_SHARED: c_int = 1;
 const MAP_SIZE: usize = size_of::<AtomicI64>();
-const NANOS_PER_SEC: i64 = 1_000_000_000;
+pub(crate) const NANOS_PER_SEC: i64 = 1_000_000_000;
 
 /// Read-only shared mapping of an 8-byte little-endian `AtomicI64` offset in seconds.
 pub(crate) struct ClockMap {

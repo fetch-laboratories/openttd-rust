@@ -9,11 +9,11 @@
 //! game-thread `#1016` resolver ordering (`OPENTTD_NET_LOOPBACK=1`, `OPENTTD_NET_UDP_PORT`).
 
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use crate::clock::real_monotonic_nanos;
+use crate::TimeSpec;
+use crate::clock::{NANOS_PER_SEC, real_monotonic_nanos};
 
 /// Linux address families (`sys/socket.h`).
 pub(crate) const AF_UNIX: u16 = 1;
@@ -21,13 +21,15 @@ pub(crate) const AF_INET: u16 = 2;
 pub(crate) const AF_INET6: u16 = 10;
 pub(crate) const AF_NETLINK: u16 = 16;
 
-/// Linux x86-64 `SYS_gettid` syscall number.
+/// Linux x86-64 `SYS_gettid` and `SYS_futex` syscall numbers (`asm/unistd_64.h`).
 const SYS_GETTID: c_long = 186;
+const SYS_FUTEX: c_long = 202;
+/// Linux `FUTEX_WAIT_PRIVATE` and `FUTEX_WAKE_PRIVATE` operations (`linux/futex.h`).
+const FUTEX_WAIT_PRIVATE: c_int = 128;
+const FUTEX_WAKE_PRIVATE: c_int = 129;
 
 /// Maximum real-time wait for a resolver barrier before logging `RESOLVE expired` (2 seconds).
 const RESOLVER_TIMEOUT_NANOS: i64 = 2_000_000_000;
-/// Wait slice so clock jumps on `CLOCK_MONOTONIC` cannot hang or shorten the 2-second deadline.
-const WAIT_SLICE: Duration = Duration::from_millis(200);
 
 /// Linux `struct addrinfo`.
 #[repr(C)]
@@ -125,28 +127,21 @@ pub(crate) fn is_game_thread() -> bool {
     is_game_thread_state(0, 0, is_main)
 }
 
-/// Whether `raw` (`length` bytes of a Linux `struct sockaddr`) targets only this machine:
+/// Whether a raw `struct sockaddr` pointer of `length` bytes is local to this machine:
 /// `AF_UNIX`, `AF_NETLINK`, IPv4 `127.0.0.0/8`, or IPv6 `::1`.
-pub(crate) fn is_local_bytes(raw: &[u8]) -> bool {
-    if raw.len() < 2 {
-        return false;
-    }
-    let family = u16::from_ne_bytes([raw[0], raw[1]]);
-    match family {
-        AF_UNIX | AF_NETLINK => true,
-        AF_INET => raw.len() >= 8 && raw[4] == 127,
-        AF_INET6 => {
-            raw.len() >= 24 && raw[8..24] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
-        }
-        _ => false,
-    }
-}
-
-/// Whether a raw `struct sockaddr` pointer of `length` bytes is local to this machine.
+///
+/// Only `sa_family` and the relevant address bytes are read (`sin_addr` for `AF_INET`,
+/// `sin6_addr` for `AF_INET6`), so uninitialized padding such as `sockaddr_in.sin_zero` is never
+/// inspected.
 ///
 /// # Safety
-/// If `address` is non-null, it must be readable for `length` bytes.
-#[expect(unsafe_code, reason = "reads the caller's sockaddr bytes")]
+/// If `address` is non-null, its `sa_family` (when `length >= 2`) and family-specific address
+/// field (`address[4..8]` for `AF_INET` when `length >= 8`; `address[8..24]` for `AF_INET6` when
+/// `length >= 24`) must be readable and initialized.
+#[expect(
+    unsafe_code,
+    reason = "reads initialized sockaddr family and address bytes without touching padding"
+)]
 pub(crate) unsafe fn is_local_sockaddr(address: *const u8, length: c_uint) -> bool {
     if address.is_null() {
         return false;
@@ -154,9 +149,31 @@ pub(crate) unsafe fn is_local_sockaddr(address: *const u8, length: c_uint) -> bo
     let Ok(len) = usize::try_from(length) else {
         return false;
     };
-    // SAFETY: The caller's contract guarantees `address` is readable for `len` bytes.
-    let bytes = unsafe { std::slice::from_raw_parts(address, len) };
-    is_local_bytes(bytes)
+    if len < 2 {
+        return false;
+    }
+    // SAFETY: `address` is non-null and `len >= 2`, covering `sa_family`.
+    let family = u16::from_ne_bytes(unsafe { address.cast::<[u8; 2]>().read_unaligned() });
+    match family {
+        AF_UNIX | AF_NETLINK => true,
+        AF_INET => {
+            if len < 8 {
+                return false;
+            }
+            // SAFETY: `len >= 8`, covering `sin_addr` at bytes `4..8` without touching `sin_zero`.
+            let ip = unsafe { address.add(4).cast::<[u8; 4]>().read_unaligned() };
+            ip[0] == 127
+        }
+        AF_INET6 => {
+            if len < 24 {
+                return false;
+            }
+            // SAFETY: `len >= 24`, covering `sin6_addr` at bytes `8..24`.
+            let ip = unsafe { address.add(8).cast::<[u8; 16]>().read_unaligned() };
+            ip == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        }
+        _ => false,
+    }
 }
 
 /// Encode `127.0.0.1:<port>` as a 16-byte Linux `struct sockaddr_in`.
@@ -166,6 +183,57 @@ pub(crate) fn encode_ipv4_loopback(port: u16) -> [u8; 16] {
     bytes[2..4].copy_from_slice(&port.to_be_bytes());
     bytes[4..8].copy_from_slice(&[127, 0, 0, 1]);
     bytes
+}
+
+/// Block on `word` while `*word == expected` for at most the relative kernel duration `timeout`.
+///
+/// Linux `FUTEX_WAIT_PRIVATE` interprets `timeout` as a relative duration against the kernel's
+/// unshifted monotonic clock, so interposing user-space `clock_gettime` cannot stretch or shorten
+/// the wait.
+#[expect(
+    unsafe_code,
+    reason = "invokes Linux SYS_futex FUTEX_WAIT_PRIVATE with a relative kernel timeout"
+)]
+fn futex_wait(word: &AtomicU32, expected: u32, timeout: &TimeSpec) {
+    unsafe extern "C" {
+        fn syscall(number: c_long, ...) -> c_long;
+    }
+    // SAFETY: `word` and `timeout` are live aligned values; `FUTEX_WAIT_PRIVATE` reads `timeout`
+    // only for the duration of the syscall and ignores `uaddr2`/`val3`.
+    let _ = unsafe {
+        syscall(
+            SYS_FUTEX,
+            word.as_ptr(),
+            c_long::from(FUTEX_WAIT_PRIVATE),
+            c_long::from(expected),
+            std::ptr::from_ref(timeout),
+            std::ptr::null::<u32>(),
+            0_i64,
+        )
+    };
+}
+
+/// Wake every thread blocked in [`futex_wait`] on `word`.
+#[expect(
+    unsafe_code,
+    reason = "invokes Linux SYS_futex FUTEX_WAKE_PRIVATE to release waiting resolvers"
+)]
+fn futex_wake(word: &AtomicU32) {
+    unsafe extern "C" {
+        fn syscall(number: c_long, ...) -> c_long;
+    }
+    // SAFETY: `word` is a live aligned `AtomicU32`; `FUTEX_WAKE_PRIVATE` wakes waiting threads.
+    let _ = unsafe {
+        syscall(
+            SYS_FUTEX,
+            word.as_ptr(),
+            c_long::from(FUTEX_WAKE_PRIVATE),
+            c_long::from(c_int::MAX),
+            std::ptr::null::<TimeSpec>(),
+            std::ptr::null::<u32>(),
+            0_i64,
+        )
+    };
 }
 
 /// Decrements the barrier's waiter count when a `wait_for_turn` call returns.
@@ -180,8 +248,7 @@ impl Drop for WaiterGuard<'_> {
 /// Synchronizes `"ottd:resolve"` behind a post-spawn turn of the game-loop thread (#1016).
 pub(crate) struct ResolverBarrier {
     waiters: AtomicUsize,
-    generation: Mutex<u64>,
-    changed: Condvar,
+    generation: AtomicU32,
 }
 
 impl ResolverBarrier {
@@ -189,8 +256,7 @@ impl ResolverBarrier {
     pub(crate) const fn new() -> Self {
         Self {
             waiters: AtomicUsize::new(0),
-            generation: Mutex::new(0),
-            changed: Condvar::new(),
+            generation: AtomicU32::new(0),
         }
     }
 
@@ -199,13 +265,8 @@ impl ResolverBarrier {
         if self.waiters.load(Ordering::SeqCst) == 0 {
             return;
         }
-        let mut generation = self
-            .generation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *generation = generation.wrapping_add(1);
-        drop(generation);
-        self.changed.notify_all();
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        futex_wake(&self.generation);
     }
 
     /// Wait until [`advance_turn`](Self::advance_turn) advances the generation past entry, or
@@ -213,36 +274,32 @@ impl ResolverBarrier {
     pub(crate) fn wait_for_turn_with_clock(
         &self,
         timeout_nanos: i64,
-        slice: Duration,
         now_nanos: impl Fn() -> i64,
     ) -> bool {
-        let mut guard = self
-            .generation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let entered = self.generation.load(Ordering::SeqCst);
         self.waiters.fetch_add(1, Ordering::SeqCst);
         let _waiter = WaiterGuard(&self.waiters);
-        let entered = *guard;
         let deadline = now_nanos().saturating_add(timeout_nanos);
 
-        while *guard == entered {
+        loop {
+            if self.generation.load(Ordering::SeqCst) != entered {
+                return true;
+            }
             let remaining = deadline.saturating_sub(now_nanos());
             if remaining <= 0 {
                 return false;
             }
-            let wait_for = slice.min(Duration::from_nanos(remaining.cast_unsigned()));
-            let (next_guard, _) = self
-                .changed
-                .wait_timeout(guard, wait_for)
-                .unwrap_or_else(PoisonError::into_inner);
-            guard = next_guard;
+            let timeout = TimeSpec {
+                tv_sec: remaining / NANOS_PER_SEC,
+                tv_nsec: remaining % NANOS_PER_SEC,
+            };
+            futex_wait(&self.generation, entered, &timeout);
         }
-        true
     }
 
     /// Wait up to 2 real seconds for a post-spawn game-loop turn.
     pub(crate) fn wait_for_turn(&self) -> bool {
-        self.wait_for_turn_with_clock(RESOLVER_TIMEOUT_NANOS, WAIT_SLICE, real_monotonic_nanos)
+        self.wait_for_turn_with_clock(RESOLVER_TIMEOUT_NANOS, real_monotonic_nanos)
     }
 }
 
@@ -261,42 +318,71 @@ pub(crate) fn wait_for_game_turn() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::mem::MaybeUninit;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    #[expect(
+        unsafe_code,
+        reason = "calls is_local_sockaddr on live test buffers of matching length"
+    )]
+    fn check_local(bytes: &[u8]) -> bool {
+        // SAFETY: `bytes` is a live initialized slice of length `bytes.len()`.
+        unsafe { is_local_sockaddr(bytes.as_ptr(), c_uint::try_from(bytes.len()).unwrap()) }
+    }
 
     #[test]
-    fn is_local_bytes_allows_only_loopback_and_local_families() {
-        let unix = [AF_UNIX.to_ne_bytes()[0], AF_UNIX.to_ne_bytes()[1]];
-        let netlink = [AF_NETLINK.to_ne_bytes()[0], AF_NETLINK.to_ne_bytes()[1]];
-        assert!(is_local_bytes(&unix));
-        assert!(is_local_bytes(&netlink));
+    #[expect(
+        unsafe_code,
+        reason = "tests is_local_sockaddr with uninitialized sockaddr_in.sin_zero padding"
+    )]
+    fn is_local_sockaddr_allows_only_loopback_and_ignores_padding() {
+        let unix = AF_UNIX.to_ne_bytes();
+        let netlink = AF_NETLINK.to_ne_bytes();
+        assert!(check_local(&unix));
+        assert!(check_local(&netlink));
 
         let loopback_v4 = encode_ipv4_loopback(3979);
-        assert!(is_local_bytes(&loopback_v4));
+        assert!(check_local(&loopback_v4));
         assert_eq!(u16::from_be_bytes([loopback_v4[2], loopback_v4[3]]), 3979);
+
+        // Leave `sin_port` (bytes 2..4) and `sin_zero` (bytes 8..16) uninitialized: `is_local_sockaddr`
+        // must inspect only `sa_family` and `sin_addr` without forming a slice over the struct.
+        let mut uninit_v4 = MaybeUninit::<[u8; 16]>::uninit();
+        let base = uninit_v4.as_mut_ptr().cast::<u8>();
+        // SAFETY: Writes initialized `sa_family` (0..2) and `sin_addr` (4..8) into `uninit_v4`.
+        unsafe {
+            base.cast::<[u8; 2]>()
+                .write_unaligned(AF_INET.to_ne_bytes());
+            base.add(4)
+                .cast::<[u8; 4]>()
+                .write_unaligned([127, 0, 0, 1]);
+            assert!(is_local_sockaddr(base, 16));
+            base.add(4)
+                .cast::<[u8; 4]>()
+                .write_unaligned([192, 0, 2, 1]);
+            assert!(!is_local_sockaddr(base, 16));
+        }
 
         let mut other_127 = loopback_v4;
         other_127[7] = 42;
-        assert!(is_local_bytes(&other_127));
-
-        let mut public_v4 = loopback_v4;
-        public_v4[4..8].copy_from_slice(&[192, 0, 2, 1]);
-        assert!(!is_local_bytes(&public_v4));
+        assert!(check_local(&other_127));
 
         let mut v6 = [0_u8; 28];
         v6[..2].copy_from_slice(&AF_INET6.to_ne_bytes());
-        assert!(!is_local_bytes(&v6));
+        assert!(!check_local(&v6));
         v6[23] = 1;
-        assert!(is_local_bytes(&v6));
+        assert!(check_local(&v6));
         v6[8] = 0x20;
-        assert!(!is_local_bytes(&v6));
+        assert!(!check_local(&v6));
 
         // Truncated or unknown families are refused.
-        assert!(!is_local_bytes(&AF_INET.to_ne_bytes()[..1]));
-        assert!(!is_local_bytes(&loopback_v4[..7]));
-        assert!(!is_local_bytes(&v6[..23]));
+        assert!(!check_local(&AF_INET.to_ne_bytes()[..1]));
+        assert!(!check_local(&loopback_v4[..7]));
+        assert!(!check_local(&v6[..23]));
         let packet_family = 17_u16.to_ne_bytes();
-        assert!(!is_local_bytes(&packet_family));
+        assert!(!check_local(&packet_family));
     }
 
     #[test]
@@ -312,17 +398,13 @@ mod tests {
     }
 
     #[test]
-    fn resolver_barrier_releases_on_advance_and_expires_on_deadline() {
+    fn resolver_barrier_releases_on_advance_and_expires_on_real_deadline() {
         let barrier = Arc::new(ResolverBarrier::new());
         let ordered = Arc::new(AtomicBool::new(false));
         let b2 = Arc::clone(&barrier);
         let o2 = Arc::clone(&ordered);
         let waiter = std::thread::spawn(move || {
-            let result = b2.wait_for_turn_with_clock(
-                RESOLVER_TIMEOUT_NANOS,
-                Duration::from_millis(20),
-                real_monotonic_nanos,
-            );
+            let result = b2.wait_for_turn_with_clock(RESOLVER_TIMEOUT_NANOS, real_monotonic_nanos);
             o2.store(result, Ordering::Release);
         });
 
@@ -334,13 +416,13 @@ mod tests {
         assert!(ordered.load(Ordering::Acquire));
         assert_eq!(barrier.waiters.load(Ordering::SeqCst), 0);
 
-        // Without a game-thread turn, the bounded deadline expires cleanly.
-        let expired = barrier.wait_for_turn_with_clock(
-            20_000_000,
-            Duration::from_millis(5),
-            real_monotonic_nanos,
-        );
+        // Without a game-thread turn, the bounded relative kernel deadline expires cleanly.
+        let started = Instant::now();
+        let expired = barrier.wait_for_turn_with_clock(30_000_000, real_monotonic_nanos);
+        let elapsed = started.elapsed();
         assert!(!expired);
+        assert!(elapsed >= Duration::from_millis(25));
+        assert!(elapsed < Duration::from_millis(500));
         assert_eq!(barrier.waiters.load(Ordering::SeqCst), 0);
     }
 
