@@ -935,8 +935,9 @@ def sync_error(peer: Peer) -> str | None:
 
 def await_sync(client: Peer, frames: range, count: int) -> None:
     """Step `client` through `count` gated sync comparisons inside `frames`, confirming each
-    with a `FRAME(F+1)`-alone `select()` probe so neither coalesced overwrites nor split reads
-    can be mistaken for a completed comparison."""
+    by releasing `FRAME(F+1)` followed by a tagged no-op `SERVER_MOVE` sentinel on the same
+    stream and waiting for confirmation at the next game-thread `select()` so neither coalesced
+    overwrites nor split reads can be mistaken for a completed comparison."""
     assert client.proxy is not None
     proxy = client.proxy
     if not proxy.is_sync_armed():
