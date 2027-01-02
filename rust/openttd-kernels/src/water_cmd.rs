@@ -726,11 +726,66 @@ impl Ctx<'_> {
         }
     }
 
-    /// `CmdBuildCanal`: build a piece of canal.
+    /// Execute-phase tile placement for [`Self::cmd_build_canal`].
     #[expect(
         clippy::cast_possible_truncation,
         reason = "MakeCanal takes Random() as uint8_t random_bits"
     )]
+    fn place_canal_tile(&self, current_tile: TileIndex, wc: WaterClass) {
+        let world = &self.world;
+        if world.is_tile_type(current_tile, TileType::MP_WATER) && world.is_canal(current_tile) {
+            let owner = world.owner(current_tile);
+            if self.company_is_valid_id(owner) {
+                self.add_water_infrastructure(owner, u32::MAX);
+                dirty_company_infrastructure_windows(owner);
+            }
+        }
+
+        match wc {
+            WaterClass::River => {
+                self.make_river(current_tile, random_func::random());
+                if Self::game_mode_editor() {
+                    /* Remove desert directly around the river tile. */
+                    for t in spiral_tile_sequence(
+                        &self.world,
+                        current_tile,
+                        RIVER_OFFSET_DESERT_DISTANCE,
+                    ) {
+                        if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
+                            self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
+                            w::hit(w::WATER_CMD_DESERT);
+                        }
+                    }
+                }
+            }
+
+            WaterClass::Sea if tile_height_in(world, current_tile) == 0 => {
+                self.world.make_sea(current_tile, || {
+                    settings_game().construction.freeform_edges.get()
+                });
+            }
+
+            _ => {
+                self.world.make_canal(
+                    current_tile,
+                    current_company(),
+                    random_func::random() as u8,
+                    || settings_game().construction.freeform_edges.get(),
+                );
+                if self.company_is_valid_id(current_company()) {
+                    self.add_water_infrastructure(current_company(), 1);
+                    dirty_company_infrastructure_windows(current_company());
+                }
+            }
+        }
+        self.mark_tile_dirty_by_tile(current_tile);
+        self.flood()
+            .mark_canals_and_rivers_around_dirty(current_tile);
+        self.check_for_docking_tile(current_tile);
+        w::hit(w::WATER_CMD_CANAL);
+    }
+
+    /// `CmdBuildCanal`: build a piece of canal.
     fn cmd_build_canal(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: CmdBuildCanal) {
         let CmdBuildCanal {
             tile,
@@ -755,93 +810,48 @@ impl Ctx<'_> {
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
         while iter.tile() != TileIndex::INVALID_TILE {
             let current_tile = iter.tile();
-            let slope = world.tile_slope(current_tile);
-            if slope != Slope::SLOPE_FLAT && (wc != WaterClass::River || !is_inclined_slope(slope))
-            {
-                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
-            }
+            let failed = crate::command::with_cost(|ret| {
+                let slope = world.tile_slope(current_tile);
+                if slope != Slope::SLOPE_FLAT
+                    && (wc != WaterClass::River || !is_inclined_slope(slope))
+                {
+                    cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
+                    return true;
+                }
 
-            let water = world.is_water_tile(current_tile);
+                let water = world.is_water_tile(current_tile);
 
-            /* Outside the editor, prevent building canals over your own or OWNER_NONE owned canals */
-            if water
-                && world.is_canal(current_tile)
-                && !Self::game_mode_editor()
-                && (world.is_tile_owner(current_tile, current_company())
-                    || world.is_tile_owner(current_tile, Owner::OWNER_NONE))
-            {
-                w::hit(w::WATER_CMD_SKIP);
-                iter.advance(map, size);
-                continue;
-            }
+                /* Outside the editor, prevent building canals over your own or OWNER_NONE owned canals */
+                if water
+                    && world.is_canal(current_tile)
+                    && !Self::game_mode_editor()
+                    && (world.is_tile_owner(current_tile, current_company())
+                        || world.is_tile_owner(current_tile, Owner::OWNER_NONE))
+                {
+                    w::hit(w::WATER_CMD_SKIP);
+                    return false;
+                }
 
-            let mut ret = CommandCost::new();
-            self.landscape_clear(&mut ret, flags, current_tile);
-            if ret.failed() {
-                cost.take(&mut ret);
+                self.landscape_clear(ret, flags, current_tile);
+                if ret.failed() {
+                    cost.take(ret);
+                    return true;
+                }
+
+                if !water {
+                    cost.add_cost(ret.get_cost());
+                }
+
+                if flags.test(DoCommandFlag::Execute) {
+                    self.place_canal_tile(current_tile, wc);
+                }
+
+                cost.add_cost(crate::company::price(Price::PR_BUILD_CANAL));
+                false
+            });
+            if failed {
                 return;
             }
-
-            if !water {
-                cost.add_cost(ret.get_cost());
-            }
-
-            if flags.test(DoCommandFlag::Execute) {
-                if world.is_tile_type(current_tile, TileType::MP_WATER)
-                    && world.is_canal(current_tile)
-                {
-                    let owner = world.owner(current_tile);
-                    if self.company_is_valid_id(owner) {
-                        self.add_water_infrastructure(owner, u32::MAX);
-                        dirty_company_infrastructure_windows(owner);
-                    }
-                }
-
-                match wc {
-                    WaterClass::River => {
-                        self.make_river(current_tile, random_func::random());
-                        if Self::game_mode_editor() {
-                            /* Remove desert directly around the river tile. */
-                            for t in spiral_tile_sequence(
-                                &self.world,
-                                current_tile,
-                                RIVER_OFFSET_DESERT_DISTANCE,
-                            ) {
-                                if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
-                                    self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
-                                    w::hit(w::WATER_CMD_DESERT);
-                                }
-                            }
-                        }
-                    }
-
-                    WaterClass::Sea if tile_height_in(world, current_tile) == 0 => {
-                        self.world.make_sea(current_tile, || {
-                            settings_game().construction.freeform_edges.get()
-                        });
-                    }
-
-                    _ => {
-                        self.world.make_canal(
-                            current_tile,
-                            current_company(),
-                            random_func::random() as u8,
-                            || settings_game().construction.freeform_edges.get(),
-                        );
-                        if self.company_is_valid_id(current_company()) {
-                            self.add_water_infrastructure(current_company(), 1);
-                            dirty_company_infrastructure_windows(current_company());
-                        }
-                    }
-                }
-                self.mark_tile_dirty_by_tile(current_tile);
-                self.flood()
-                    .mark_canals_and_rivers_around_dirty(current_tile);
-                self.check_for_docking_tile(current_tile);
-                w::hit(w::WATER_CMD_CANAL);
-            }
-
-            cost.add_cost(crate::company::price(Price::PR_BUILD_CANAL));
             iter.advance(map, size);
         }
 

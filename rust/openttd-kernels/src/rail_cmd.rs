@@ -972,7 +972,8 @@ impl Ctx<'_> {
                             if crate::company_base::is_valid_id(self.shared, tram_owner)
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
-                                ret.ownership(self.command, tram_owner, TileIndex::INVALID_TILE);
+                                self.command
+                                    .ownership(ret, tram_owner, TileIndex::INVALID_TILE);
                                 if ret.failed() {
                                     return cost.take(ret);
                                 }

@@ -3938,7 +3938,7 @@ pub(crate) fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
     let c = s.scheduler();
     let veh_id = v.index();
     crate::command::command_do_discard(
-        s.shared().command_services(),
+        s.commands(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         |out, flags| {
             crate::train::cmd_reverse_train_direction(
@@ -4164,7 +4164,8 @@ pub(crate) fn cmd_insert_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4192,11 +4193,8 @@ pub(crate) fn cmd_insert_order(
             }
 
             if base_station_base::owner(st) != Owner::OWNER_NONE {
-                cost.ownership(
-                    s.commands(),
-                    base_station_base::owner(st),
-                    TileIndex::from_base(0),
-                );
+                s.commands()
+                    .ownership(cost, base_station_base::owner(st), TileIndex::from_base(0));
                 if cost.failed() {
                     return;
                 }
@@ -4275,8 +4273,8 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
 
-                    cost.ownership(
-                        s.commands(),
+                    s.commands().ownership(
+                        cost,
                         base_station_base::owner(st),
                         TileIndex::from_base(0),
                     );
@@ -4299,7 +4297,8 @@ pub(crate) fn cmd_insert_order(
 
                     let xy = dp.xy();
                     let map = crate::map_func::World::new(s.shared());
-                    cost.ownership(s.commands(), map.owner(xy), TileIndex::from_base(0));
+                    s.commands()
+                        .ownership(cost, map.owner(xy), TileIndex::from_base(0));
                     if cost.failed() {
                         return;
                     }
@@ -4404,8 +4403,8 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_RAIL_WAYPOINT);
                     }
 
-                    cost.ownership(
-                        s.commands(),
+                    s.commands().ownership(
+                        cost,
                         base_station_base::owner(wp),
                         TileIndex::from_base(0),
                     );
@@ -4422,8 +4421,8 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_ROAD_WAYPOINT);
                     }
 
-                    cost.ownership(
-                        s.commands(),
+                    s.commands().ownership(
+                        cost,
                         base_station_base::owner(wp),
                         TileIndex::from_base(0),
                     );
@@ -4437,8 +4436,8 @@ pub(crate) fn cmd_insert_order(
                         return cost.error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY);
                     }
                     if base_station_base::owner(wp) != Owner::OWNER_NONE {
-                        cost.ownership(
-                            s.commands(),
+                        s.commands().ownership(
+                            cost,
                             base_station_base::owner(wp),
                             TileIndex::from_base(0),
                         );
@@ -4560,7 +4559,8 @@ pub(crate) fn cmd_delete_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4615,7 +4615,8 @@ pub(crate) fn cmd_skip_to_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4684,7 +4685,8 @@ pub(crate) fn cmd_move_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4829,7 +4831,8 @@ pub(crate) fn cmd_modify_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5293,7 +5296,8 @@ pub(crate) fn cmd_clone_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), dst.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, dst.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5309,7 +5313,8 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner(), TileIndex::from_base(0));
+            s.commands()
+                .ownership(cost, src.owner(), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -5410,7 +5415,8 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner(), TileIndex::from_base(0));
+            s.commands()
+                .ownership(cost, src.owner(), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -5547,7 +5553,8 @@ pub(crate) fn cmd_order_refit(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5773,7 +5780,8 @@ pub(crate) fn cmd_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5927,7 +5935,8 @@ pub(crate) fn cmd_bulk_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5943,12 +5952,13 @@ pub(crate) fn cmd_bulk_change_timetable(
     }
 
     if flags.test(DoCommandFlag::Execute) {
+        let command = s.commands();
         let mut order_number = VehicleOrderID::from_base(0);
         while order_number < num_orders(list) {
             let order = order_in(list, order_number);
             if order.is_some_and(|order| !order.view().is_type(OrderType::OT_IMPLICIT)) {
                 crate::command::command_do_discard(
-                    s.shared().command_services(),
+                    command,
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |out, flags| {
                         cmd_change_timetable(
@@ -6011,7 +6021,8 @@ pub(crate) fn cmd_set_vehicle_on_time(
         return cost.error(STR_ERROR_TIMETABLE_NOT_STARTED);
     }
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -6153,7 +6164,8 @@ pub(crate) fn cmd_set_timetable_start(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -6285,7 +6297,8 @@ pub(crate) fn cmd_autofill_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -6566,7 +6579,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     /* If we had shared orders, recover that */
     if let Some(clone) = ob.clone_vehicle() {
         crate::command::command_do_discard(
-            s.shared().command_services(),
+            s.commands(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
             |out, flags| {
                 cmd_clone_order(
@@ -6614,7 +6627,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     let groups = s.maintenance_groups();
     let id = v.index();
     crate::command::command_do_discard(
-        s.shared().command_services(),
+        s.commands(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         |out, flags| {
             crate::fleet::cmd_add_vehicle_group(

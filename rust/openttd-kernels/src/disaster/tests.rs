@@ -154,19 +154,16 @@ fn disaster_delay_is_process_wide_across_serialized_threads() {
     }
 }
 
-/// One effect `DisasterClearSquare` and the command it runs have, in order.
+/// One observed execute-phase effect of `DisasterClearSquare`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
-    /// A run of the landscape command's clear, with the current company of that run and the
-    /// signal buffer's queued block ends at that point.
-    Clear {
+    /// `DoClearSquare`'s redraw of the tile that `MakeClear` made clear during the execute
+    /// pass, together with the active company and queued signal-buffer ends at that point.
+    Cleared {
         tile: TileIndex,
         company: CompanyID,
         queued: u32,
     },
-    /// `DoClearSquare`'s redraw of the tile that `MakeClear` made clear: the executed clear's
-    /// body, which the clear-ground procedure reaches only under `DoCommandFlag::Execute`.
-    Cleared(TileIndex),
 }
 
 #[cfg(test)]
@@ -194,8 +191,9 @@ fn clearing() -> TileIndex {
     CLEARING.get()
 }
 /// `MarkTileDirtyByTile` of the executed clear's `DoClearSquare`, right after its `MakeClear`,
-/// which gives the tile to nobody. It records the clear and releases the disasters targeting
-/// industry 7, as an industry deletion nested in the executed clear would.
+/// which gives the tile to nobody. It records the clear's tile, active company and queued
+/// signal ends, and releases the disasters targeting industry 7, as an industry deletion
+/// nested in the executed clear would.
 #[expect(unsafe_code, reason = "reads the shared table")]
 fn mark_dirty(tile: TileIndex) {
     // SAFETY: The test's shared table outlives the command.
@@ -203,7 +201,11 @@ fn mark_dirty(tile: TileIndex) {
     let world = crate::map_func::World::new(shared);
     assert!(world.is_tile_type(tile, TileType::MP_CLEAR));
     assert!(world.is_tile_owner(tile, Owner::OWNER_NONE));
-    event(Event::Cleared(tile));
+    event(Event::Cleared {
+        tile,
+        company: current_company(),
+        queued: crate::signal::queued_blocks(),
+    });
     super::release_disasters_targeting_industry(
         shared,
         crate::industry_type::IndustryID::from_base(7),
@@ -277,9 +279,9 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
 /// `DisasterClearSquare` through the real `Command<CMD_LANDSCAPE_CLEAR>::Do`, its nesting and
 /// its company handling. A house is cleared as `OWNER_NONE`, plain rail of a human company
 /// as `OWNER_WATER` with the signal buffer updated after the company is restored, and a rail
-/// depot or an AI's rail is left alone. A top-level command runs its procedure in a test
-/// phase and then an execute phase; only the execute phase's clear-ground procedure clears
-/// the square.
+/// depot or an AI's rail is left alone. This fixture observes the executed clear's company,
+/// map clear, nested disaster release and post-clear signal buffer update; two-pass
+/// `command_do` test/execute sequencing is covered by `command::post_tests`.
 #[test]
 #[allow(unsafe_code)]
 fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
@@ -338,13 +340,12 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         CLEARING.set(tile);
         super::disaster_clear_square(&t, tile);
         // The house's clear leaves the block queued, and the rail's updates it after the
-        // commands.
-        let clear = Event::Clear {
+        // command returns.
+        let expected = vec![Event::Cleared {
             tile,
             company,
             queued: block_ends,
-        };
-        let expected = vec![clear, Event::Cleared(tile)];
+        }];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
         assert_eq!(
             crate::signal::queued_blocks(),
@@ -377,19 +378,12 @@ thread_local! {
     static STATION_COMMANDS: Cell<*const crate::station_cmd::CommandServicesTable> =
         const { Cell::new(ptr::null()) };
 }
-/// Called once per `clear_command` from `DisasterClearSquare`. Records the clear with the
-/// current company and signal buffer state, and makes the tile clear grass: the fixture
-/// supplies no house or rail procedure, so the test and execute phases of `do_landscape_clear`
-/// reach the real clear-ground procedure in their place, with only the execute phase clearing
-/// the square (`Event::Cleared`).
+/// Returns the fixture's landscape table and switches the target tile to `MP_CLEAR`: this
+/// fixture supplies no house or rail tile-proc tables, so `CmdLandscapeClear` reaches the
+/// real clear-ground procedure (`DoClearSquare` -> `mark_dirty` on execute) in their place.
 #[expect(unsafe_code, reason = "reads the shared table to update the test map")]
 extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
     let tile = clearing();
-    event(Event::Clear {
-        tile,
-        company: current_company(),
-        queued: crate::signal::queued_blocks(),
-    });
     // SAFETY: The test's shared table outlives the command.
     let shared = unsafe { &*SHARED_TABLE.get() };
     crate::tile_map::set_tile_type(

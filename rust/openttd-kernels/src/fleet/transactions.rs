@@ -1330,7 +1330,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     };
 
-    cost.ownership(w.commands(), v.owner(), TileIndex::from_base(0));
+    w.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }

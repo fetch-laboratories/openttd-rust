@@ -1501,7 +1501,9 @@ impl<'a> Game<'a> {
             return crate::command_func::cmd_error(cost);
         }
 
-        cost.ownership(orders.commands(), v.owner(), TileIndex::from_base(0));
+        orders
+            .commands()
+            .ownership(cost, v.owner(), TileIndex::from_base(0));
         if cost.failed() {
             return;
         }

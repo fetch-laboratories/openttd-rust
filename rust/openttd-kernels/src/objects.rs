@@ -942,7 +942,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     // Can't build on water owned by another company.
                     let o = map.owner(t);
                     if o != Owner::OWNER_NONE && o != Owner::OWNER_WATER {
-                        tmp.ownership(c.commands(), o, t);
+                        c.commands().ownership(tmp, o, t);
                         cost.add_cost_from(tmp);
                     }
 

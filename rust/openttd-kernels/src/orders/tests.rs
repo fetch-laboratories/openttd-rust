@@ -228,6 +228,7 @@ pub(crate) fn leaves() -> Fixture {
     let leaves = leak(Leaves {
         base,
         scheduler,
+        station_commands: station_commands(),
         vehicle_transactions: leak(crate::vehicle_transactions::TransactionServices {
             shared,
             groups: leak(crate::fleet::GroupServices {

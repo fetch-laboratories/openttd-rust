@@ -374,7 +374,7 @@ fn a_run_takes_its_cost_from_the_execution_alone() {
     assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
 }
 
-/// A command that returns how often it has run, and raises in the run `raise_in`.
+/// A command that returns how often it has run, records each pass's flags, and raises in `raise_in`.
 struct CountsRuns {
     tile: TileIndex,
     raise_in: u32,
@@ -383,11 +383,13 @@ crate::endian_buffer::command_args!(CMD_CLEAR_AREA: CountsRuns { tile, raise_in 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static RUNS: Cell<u32> = const { Cell::new(0) };
+    static RUN_FLAGS: RefCell<Vec<DoCommandFlags>> = const { RefCell::new(Vec::new()) };
 }
 impl PostedCommand for CountsRuns {
-    fn proc(&self, out: &mut CommandCost, _: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.add_cost(5);
         RUNS.set(RUNS.get() + 1);
+        RUN_FLAGS.with_borrow_mut(|seen| seen.push(flags));
         (i64::from(RUNS.get()),)
     }
     fn proc_unwinding(
@@ -408,6 +410,7 @@ impl PostedCommand for CountsRuns {
 /// command: whether it returned, its cost, its extra result and the number of its runs.
 fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
     RUNS.set(0);
+    RUN_FLAGS.with_borrow_mut(Vec::clear);
     let mut command = Posting::new(args);
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     let mut result = CommandCost::new();
@@ -425,14 +428,38 @@ fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
 }
 
 /// The native `Do` returns the cost and the results of the execution, not of the test run nor
-/// of both; a tile outside the map gives an error, the results of `Tret{}` and no run.
+/// of both; a top-level executed `Do` runs a test pass (`Execute` unset) followed by an
+/// execute pass (`Execute` set), while a non-execute `Do` runs only the test pass and a tile
+/// outside the map gives an error, the results of `Tret{}` and no run.
 #[test]
 fn a_native_do_returns_what_its_last_run_gave() {
     install();
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     let at = |tile| CountsRuns { tile, raise_in: 0 };
     assert_eq!(native_do(at(TILE)), (true, true, 5, 2, 2));
+    assert_eq!(RUN_FLAGS.take(), [DoCommandFlags::EMPTY, execute]);
+
+    // `PostedCommand::run` (`command_do`) likewise runs test then execute for `Execute`,
+    // and only the test pass when `Execute` is unset.
+    RUNS.set(0);
+    RUN_FLAGS.with_borrow_mut(Vec::clear);
+    let res = at(TILE).run(execute, |out, (count,)| {
+        (out.succeeded(), out.get_cost(), count)
+    });
+    assert_eq!(res, (true, 5, 2));
+    assert_eq!(RUN_FLAGS.take(), [DoCommandFlags::EMPTY, execute]);
+
+    RUNS.set(0);
+    RUN_FLAGS.with_borrow_mut(Vec::clear);
+    let test_only = at(TILE).run(DoCommandFlags::EMPTY, |out, (count,)| {
+        (out.succeeded(), out.get_cost(), count)
+    });
+    assert_eq!(test_only, (true, 5, 1));
+    assert_eq!(RUN_FLAGS.take(), [DoCommandFlags::EMPTY]);
+
     let outside = TileIndex::from_base(64 * 64);
     assert_eq!(native_do(at(outside)), (true, false, 0, 0, 0));
+    assert_eq!(RUN_FLAGS.take(), []);
 }
 
 /// A procedure that raises ends the native `Do` at once: no execution follows a raised test

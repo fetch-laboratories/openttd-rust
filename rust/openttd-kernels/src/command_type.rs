@@ -231,12 +231,19 @@ impl CommandCost {
         self.extra_message = StringID::INVALID_STRING_ID;
     }
 
-    /// `SetErrorOwner(owner)`: set the originator owner of this error message.
+    /// `SetErrorOwner(owner)`: set the 'owner' (the originator) of this error message.
+    ///
+    /// This is used to show a company owner's face if you attempt an action on something
+    /// owned by another company.
     pub(crate) fn set_error_owner(&mut self, owner: Owner) {
         self.owner = owner;
     }
 
-    /// `SetEncodedMessage(EncodedString &&message)`: set the encoded error message string.
+    /// `SetEncodedMessage(EncodedString &&message)`: set the encoded message string.
+    ///
+    /// If set, this is used by the error message window instead of the error `StringID`,
+    /// to allow more information to be displayed to the local player. Do not set an
+    /// encoded message if the error is not for the local player, as it will never be seen.
     pub(crate) fn set_encoded_message(&mut self, message: EncodedString) {
         self.encoded_message = EncodedMessage::from_encoded_string(message);
     }
@@ -309,17 +316,6 @@ impl CommandCost {
         // SAFETY: `command.company` returns the process-lifetime company table.
         let company = unsafe { &*(command.company)() };
         crate::company::check_tile_ownership(company, self, tile);
-    }
-
-    /// `CheckOwnership(owner, tile)`.
-    #[expect(
-        unsafe_code,
-        reason = "dereferences the company table the command table returns"
-    )]
-    pub(crate) fn ownership(&mut self, command: &CommandServices, owner: Owner, tile: TileIndex) {
-        // SAFETY: `command.company` returns the process-lifetime company table.
-        let company = unsafe { &*(command.company)() };
-        crate::company::check_ownership(company, self, owner, tile);
     }
 }
 
@@ -963,9 +959,14 @@ mod tests {
     }
 
     #[test]
-    fn encoded_message_sso_inline_and_heap_move_parity() {
-        // <= 15-byte messages (empty, 15-byte boundary, and the 12-byte local cash error for 21)
-        // stay inline with zero heap allocation across set -> add_cost_from -> take -> take_encoded_message.
+    fn encoded_message_sso_inline_zero_alloc_parity() {
+        extern "C" fn local_company_2() -> u8 {
+            2
+        }
+
+        // Real 12-byte local cash error for 21: constructing and moving through
+        // `command_cost_with_param` -> `add_cost_from` -> `take` -> `take_encoded_message`
+        // performs zero global heap allocations.
         let mut cash_expected = Vec::new();
         let mut buf = [0_u8; 4];
         cash_expected.extend_from_slice(
@@ -992,30 +993,75 @@ mod tests {
         cash_expected.extend_from_slice(b"15");
         assert!(cash_expected.len() <= INLINE_CAPACITY);
 
-        for sample in [&b""[..], b"123456789012345", cash_expected.as_slice()] {
+        let shared = crate::services::Services {
+            local_company: local_company_2,
+            ..crate::test_tables::SHARED
+        };
+        set_current_company(CompanyID::from_base(2));
+
+        let (allocs, taken) = crate::test_alloc::allocations_during(|| {
             let mut a = CommandCost::new();
-            a.error(STR_ERROR_SITE_UNSUITABLE);
-            a.set_encoded_message(encoded_of(sample));
+            crate::command::command_cost_with_param(
+                &shared,
+                &mut a,
+                STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
+                21,
+            );
             assert!(a.encoded_message.heap.is_empty());
-            assert_eq!(a.encoded_message(), sample);
+            assert_eq!(a.encoded_message(), cash_expected.as_slice());
 
             let mut b = CommandCost::new();
             b.add_cost_from(&mut a);
             assert!(b.encoded_message.heap.is_empty());
-            assert_eq!(b.encoded_message(), sample);
+            assert_eq!(b.encoded_message(), cash_expected.as_slice());
 
             let mut c = CommandCost::new();
             c.take(&mut b);
             assert!(c.encoded_message.heap.is_empty());
-            assert_eq!(c.encoded_message(), sample);
+            assert_eq!(c.encoded_message(), cash_expected.as_slice());
 
             let taken = c.take_encoded_message();
-            assert_eq!(taken.as_bytes(), sample);
             assert!(c.encoded_message.heap.is_empty());
             assert_eq!(c.encoded_message(), []);
-        }
+            taken
+        });
+        assert_eq!(allocs, 0);
+        assert_eq!(taken.as_bytes(), cash_expected.as_slice());
 
-        // >= 16-byte messages keep the exact Vec allocation pointer unchanged across every move.
+        // <= 15-byte inline samples (empty and 15-byte boundary) perform zero allocations
+        // across set -> add_cost_from -> take -> take_encoded_message.
+        for sample in [&b""[..], b"123456789012345"] {
+            let (allocs, taken) = crate::test_alloc::allocations_during(|| {
+                let mut a = CommandCost::new();
+                a.error(STR_ERROR_SITE_UNSUITABLE);
+                a.set_encoded_message(encoded_of(sample));
+                assert!(a.encoded_message.heap.is_empty());
+                assert_eq!(a.encoded_message(), sample);
+
+                let mut b = CommandCost::new();
+                b.add_cost_from(&mut a);
+                assert!(b.encoded_message.heap.is_empty());
+                assert_eq!(b.encoded_message(), sample);
+
+                let mut c = CommandCost::new();
+                c.take(&mut b);
+                assert!(c.encoded_message.heap.is_empty());
+                assert_eq!(c.encoded_message(), sample);
+
+                let taken = c.take_encoded_message();
+                assert!(c.encoded_message.heap.is_empty());
+                assert_eq!(c.encoded_message(), []);
+                taken
+            });
+            assert_eq!(allocs, 0);
+            assert_eq!(taken.as_bytes(), sample);
+        }
+    }
+
+    #[test]
+    fn encoded_message_sso_heap_move_and_drop_parity() {
+        // >= 16-byte messages keep the exact Vec allocation pointer with zero additional
+        // allocations across every move, and free that allocation once on drop.
         for sample in [
             &b"0123456789abcdef"[..],
             &b"0123456789abcdef0123456789abcdef"[..],
@@ -1024,25 +1070,41 @@ mod tests {
             let original_ptr = vec.as_ptr();
             let msg = EncodedString::from_encoded(EncodedBytes::Heap(vec));
 
-            let mut a = CommandCost::new();
-            a.error(STR_ERROR_SITE_UNSUITABLE);
-            a.set_encoded_message(msg);
-            assert_eq!(a.encoded_message.heap.as_ptr(), original_ptr);
+            let (allocs, taken) = crate::test_alloc::allocations_during(|| {
+                let mut a = CommandCost::new();
+                a.error(STR_ERROR_SITE_UNSUITABLE);
+                a.set_encoded_message(msg);
+                assert_eq!(a.encoded_message.heap.as_ptr(), original_ptr);
 
-            let mut b = CommandCost::new();
-            b.add_cost_from(&mut a);
-            assert_eq!(b.encoded_message.heap.as_ptr(), original_ptr);
-            assert!(a.encoded_message.heap.is_empty());
+                let mut b = CommandCost::new();
+                b.add_cost_from(&mut a);
+                assert_eq!(b.encoded_message.heap.as_ptr(), original_ptr);
+                assert!(a.encoded_message.heap.is_empty());
 
-            let mut c = CommandCost::new();
-            c.take(&mut b);
-            assert_eq!(c.encoded_message.heap.as_ptr(), original_ptr);
-            assert!(b.encoded_message.heap.is_empty());
+                let mut c = CommandCost::new();
+                c.take(&mut b);
+                assert_eq!(c.encoded_message.heap.as_ptr(), original_ptr);
+                assert!(b.encoded_message.heap.is_empty());
 
-            let taken = c.take_encoded_message();
+                let taken = c.take_encoded_message();
+                assert!(c.encoded_message.heap.is_empty());
+                taken
+            });
+            assert_eq!(allocs, 0);
             assert_eq!(taken.as_bytes().as_ptr(), original_ptr);
             assert_eq!(taken.as_bytes(), sample);
-            assert!(c.encoded_message.heap.is_empty());
+            assert_eq!(
+                crate::test_alloc::frees_during(original_ptr, || drop(taken)),
+                1
+            );
+
+            // Dropping a heap-backed CommandCost directly frees the buffer once.
+            let drop_vec = sample.to_vec();
+            let drop_ptr = drop_vec.as_ptr();
+            let mut held = CommandCost::new();
+            held.set_encoded_message(EncodedString::from_encoded(EncodedBytes::Heap(drop_vec)));
+            assert_eq!(held.encoded_message.heap.as_ptr(), drop_ptr);
+            assert_eq!(crate::test_alloc::frees_during(drop_ptr, || drop(held)), 1);
         }
     }
 }

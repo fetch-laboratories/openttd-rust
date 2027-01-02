@@ -11,6 +11,7 @@ use std::ptr;
 thread_local! {
     static WATCHED: Cell<*const u8> = const { Cell::new(ptr::null()) };
     static FREES: Cell<usize> = const { Cell::new(0) };
+    static ALLOCS: Cell<usize> = const { Cell::new(0) };
 }
 
 struct Watching;
@@ -26,14 +27,17 @@ static ALLOCATOR: Watching = Watching;
 // have constant initialisers and no destructor, so reading them does not allocate.
 unsafe impl GlobalAlloc for Watching {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.set(ALLOCS.get() + 1);
         // SAFETY: The caller's contract.
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.set(ALLOCS.get() + 1);
         // SAFETY: The caller's contract.
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        ALLOCS.set(ALLOCS.get() + 1);
         // SAFETY: The caller's contract.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -54,4 +58,12 @@ pub(crate) fn frees_during<T>(block: *const T, body: impl FnOnce()) -> usize {
     body();
     WATCHED.set(ptr::null());
     FREES.get()
+}
+
+/// How many global allocations (`alloc`, `alloc_zeroed`, `realloc`) this thread performs
+/// during `body`, paired with `body`'s return value.
+pub(crate) fn allocations_during<R>(body: impl FnOnce() -> R) -> (usize, R) {
+    ALLOCS.set(0);
+    let result = body();
+    (ALLOCS.get(), result)
 }

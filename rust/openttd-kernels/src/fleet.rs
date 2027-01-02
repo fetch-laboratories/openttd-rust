@@ -161,11 +161,18 @@ impl GroupServices {
         // SAFETY: The module's table contract.
         unsafe { &*(self.selection)() }
     }
-    /// The station command table, which names the command and cost tables.
+    /// The station command table, which names the command table.
     #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
     pub(crate) fn station_commands(&self) -> &'static crate::station_cmd::CommandServicesTable {
         // SAFETY: The module's table contract.
         unsafe { &*(self.shared().station_commands)() }
+    }
+    /// The command services table named by the station command table.
+    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
+    fn command(&self) -> &'static crate::services::CommandServices {
+        // SAFETY: The module's table contract: the station command table names the
+        // process-lifetime command table.
+        unsafe { &*self.station_commands().command }
     }
     /// The company table.
     #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
@@ -653,7 +660,7 @@ pub(crate) fn cmd_delete_group(
         return cmd_error(cost);
     };
 
-    let command = w.shared().command_services();
+    let command = w.command();
     /* Remove all vehicles from the group */
     crate::command::command_do_discard(command, flags, |cost, flags| {
         cmd_remove_all_vehicles_group(w, cost, flags, CmdRemoveAllVehiclesGroup { group_id });
@@ -1081,7 +1088,7 @@ pub(crate) fn cmd_add_shared_vehicle_group(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let shared = w.shared();
+        let command = w.command();
         /* Find the first front engine which belong to the group id_g
          * then add all shared vehicles of this front engine to the group id_g */
         for v in vehicles(w) {
@@ -1095,23 +1102,19 @@ pub(crate) fn cmd_add_shared_vehicle_group(
                 while let Some(u) = v2 {
                     if u.group_id() != id_g {
                         let veh_id = u.index();
-                        crate::command::command_do_discard(
-                            shared.command_services(),
-                            flags,
-                            |cost, flags| {
-                                cmd_add_vehicle_group(
-                                    w,
-                                    cost,
-                                    flags,
-                                    CmdAddVehicleGroup {
-                                        group_id: id_g,
-                                        veh_id,
-                                        add_shared: false,
-                                        vli: VehicleListIdentifier::default(),
-                                    },
-                                );
-                            },
-                        );
+                        crate::command::command_do_discard(command, flags, |cost, flags| {
+                            cmd_add_vehicle_group(
+                                w,
+                                cost,
+                                flags,
+                                CmdAddVehicleGroup {
+                                    group_id: id_g,
+                                    veh_id,
+                                    add_shared: false,
+                                    vli: VehicleListIdentifier::default(),
+                                },
+                            );
+                        });
                     }
                     v2 = crate::orders::next_shared(u);
                 }
@@ -1159,7 +1162,7 @@ pub(crate) fn cmd_remove_all_vehicles_group(
     };
 
     if flags.test(DoCommandFlag::Execute) {
-        let shared = w.shared();
+        let command = w.command();
         /* Find each Vehicle that belongs to the group old_g and add it to the default group */
         for v in vehicles(w) {
             if v.is_primary_vehicle() {
@@ -1169,23 +1172,19 @@ pub(crate) fn cmd_remove_all_vehicles_group(
 
                 /* Add The Vehicle to the default group */
                 let veh_id = v.index();
-                crate::command::command_do_discard(
-                    shared.command_services(),
-                    flags,
-                    |cost, flags| {
-                        cmd_add_vehicle_group(
-                            w,
-                            cost,
-                            flags,
-                            CmdAddVehicleGroup {
-                                group_id: GroupID::DEFAULT_GROUP,
-                                veh_id,
-                                add_shared: false,
-                                vli: VehicleListIdentifier::default(),
-                            },
-                        );
-                    },
-                );
+                crate::command::command_do_discard(command, flags, |cost, flags| {
+                    cmd_add_vehicle_group(
+                        w,
+                        cost,
+                        flags,
+                        CmdAddVehicleGroup {
+                            group_id: GroupID::DEFAULT_GROUP,
+                            veh_id,
+                            add_shared: false,
+                            vli: VehicleListIdentifier::default(),
+                        },
+                    );
+                });
             }
         }
 

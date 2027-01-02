@@ -25,8 +25,8 @@ use crate::industry_type::{
     IndustryAnimationTrigger, IndustryGfx, IndustryRandomTrigger,
 };
 use crate::industrytype::{
-    IndustryBehaviour, IndustryBehaviours, IndustryTileSpec, IndustryTileSpecialFlag,
-    IndustryTileSpecialFlags, get_industry_spec, get_industry_tile_spec,
+    IndustryBehaviour, IndustryTileSpec, IndustryTileSpecialFlag, IndustryTileSpecialFlags,
+    get_industry_tile_spec,
 };
 use crate::map_func::World;
 use crate::newgrf_animation_base::AnimationBase;
@@ -747,9 +747,7 @@ pub(crate) unsafe fn clear_tile_industry(
 ) {
     let world = World::new(tiles.shared());
     let i = super::get_by_tile(&world.types, tile);
-    // SAFETY: A live industry under the game-state mutex; one field-sized load.
-    let ind_type = unsafe { (*i).r#type };
-    let indspec = get_industry_spec(ind_type);
+    let indspec = crate::industrytype::IndustrySpecRef::get(super::industry_type(i));
     // water can destroy industries
     // in editor you can bulldoze industries
     // with magic_bulldozer cheat you can destroy industries
@@ -759,8 +757,7 @@ pub(crate) unsafe fn clear_tile_industry(
         && !crate::cheat::magic_bulldozer())
         || flags.test(DoCommandFlag::Auto)
         || (current_company() == Owner::OWNER_WATER
-            && (IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })
-                .test(IndustryBehaviour::BuiltOnWater)
+            && (indspec.behaviour().test(IndustryBehaviour::BuiltOnWater)
                 || has_bit(
                     // SAFETY: A tile spec is a live record of the process-lifetime table.
                     unsafe {
@@ -770,12 +767,11 @@ pub(crate) unsafe fn clear_tile_industry(
                 )))
     {
         if flags.test(DoCommandFlag::Auto) {
-            let spec = crate::industrytype::IndustrySpecRef::get(ind_type);
             crate::command::command_cost_with_param(
                 tiles.shared(),
                 out,
                 STR_ERROR_GENERIC_OBJECT_IN_THE_WAY,
-                u64::from(spec.name().base()),
+                u64::from(indspec.name().base()),
             );
         } else {
             out.error(StringID::INVALID_STRING_ID);
@@ -796,7 +792,7 @@ pub(crate) unsafe fn clear_tile_industry(
             super::delete_industry(i, super::industry_services());
         }
     }
-    let removal = unsafe { super::removal_cost((*indspec).removal_cost_multiplier) };
+    let removal = super::removal_cost(indspec.removal_cost_multiplier());
     out.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, removal);
 }
 /// The tables `TerraformTile_Industry` reaches.

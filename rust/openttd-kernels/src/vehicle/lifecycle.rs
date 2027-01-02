@@ -336,7 +336,7 @@ pub(crate) fn send_to_depot(
     vs: &VehicleServices,
 ) {
     let SendToDepot { flags, command } = args;
-    cost.ownership(commands, v.owner(), TileIndex::from_base(0));
+    commands.ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
