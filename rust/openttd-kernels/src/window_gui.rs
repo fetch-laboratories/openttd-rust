@@ -850,8 +850,6 @@ crate::abi::service_table! {
         /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
         /// returns, or gets null.
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
-        /// `ProcessPendingPerformanceMeasurements()`.
-        pub process_pending_performance_measurements: extern "C" fn(),
     }
 }
 

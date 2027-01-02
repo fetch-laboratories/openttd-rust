@@ -38,7 +38,6 @@
 #include "tunnel_map.h"
 #include "depot_map.h"
 #include "linkgraph/linkgraph.h"
-#include "framerate_type.h"
 #include "autoreplace_cmd.h"
 #include "misc_cmd.h"
 #include "train_cmd.h"

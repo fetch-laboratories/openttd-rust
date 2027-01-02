@@ -41,7 +41,7 @@ use crate::driver::{
 #[cfg(feature = "allegro")]
 use crate::error_func::user_error;
 #[cfg(feature = "allegro")]
-use crate::framerate_type::PerformanceMeasurer;
+use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 #[cfg(feature = "allegro")]
 use crate::game_state::GameState;
 #[cfg(feature = "allegro")]
@@ -80,8 +80,6 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 #[cfg(feature = "allegro")]
 use std::ffi::{c_char, c_int, c_ulong, c_void};
-#[cfg(feature = "allegro")]
-use std::mem::MaybeUninit;
 #[cfg(feature = "allegro")]
 use std::ptr::null_mut;
 
@@ -1148,17 +1146,9 @@ impl GuiTick for VideoDriverAllegro {
         }
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "records PFE_VIDEO measurement and blits dirty rectangles to Allegro's screen"
-    )]
+    #[expect(unsafe_code, reason = "blits dirty rectangles to Allegro's screen")]
     fn paint(&self) {
-        let mut measurer_storage = MaybeUninit::uninit();
-        // SAFETY: Running on the main thread; when `is_game_threaded` is true, `new_video` defers
-        // publication to the next draw tick under the game-state mutex.
-        let _framerate = unsafe {
-            PerformanceMeasurer::new_video(&mut measurer_storage, base().is_game_threaded.get())
-        };
+        let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 
         let src = allegro_screen().get();
         with_dirty_rects(|dirty| match dirty.take() {

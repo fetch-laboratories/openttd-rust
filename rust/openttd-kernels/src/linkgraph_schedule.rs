@@ -23,7 +23,7 @@ use crate::settings_type::settings_game;
 use crate::thread::start_new_thread;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
-use std::{collections::VecDeque, mem::MaybeUninit};
+use std::collections::VecDeque;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -317,7 +317,6 @@ pub(crate) fn after_load_link_graph_pause_control() {
 
 /// `OnTick_LinkGraph`: spawn or join a link graph job or compress a link graph if any link
 /// graph is due to do so.
-#[allow(unsafe_code, reason = "the game loop's framerate statements")]
 pub(crate) fn on_tick_link_graph(s: &Services) {
     if u32::from(economy_date_fract()) != SPAWN_JOIN_TICK {
         return;
@@ -327,17 +326,10 @@ pub(crate) fn on_tick_link_graph(s: &Services) {
         spawn_next(s);
     } else if offset == recalc_interval_days() / 2 {
         if !networking() || network_server() {
-            // SAFETY: The game loop's statement, serialized by the game-state mutex.
-            unsafe {
-                PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GL_LINKGRAPH);
-            };
+            PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GL_LINKGRAPH);
             join_next(s);
         } else {
-            let mut storage = MaybeUninit::uninit();
-            // SAFETY: As above; the guard drops at the end of this block.
-            let _framerate = unsafe {
-                PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_GL_LINKGRAPH)
-            };
+            let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_GL_LINKGRAPH);
             join_next(s);
         }
     }

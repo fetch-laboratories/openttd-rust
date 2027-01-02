@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 #include "window_gui.h"
-#include "framerate_type.h"
 #include "querystring_gui.h"
 
 #include "rust/service_table_check.hpp"
@@ -106,7 +105,6 @@ template class NWidgetCustom<NWidgetVertical>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
-	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
 };
 /* Bound before main, as the other tables are. */
 [[maybe_unused]] static const bool _rust_window_system_bound = (openttd_rust_window_system_bind(&_rust_window_system_services), true);

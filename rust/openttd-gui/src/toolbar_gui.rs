@@ -228,9 +228,7 @@ use openttd_kernels::gui_api::settings_client;
 use openttd_kernels::gui_api::settings_game;
 use openttd_kernels::gui_api::show_ai_config_window;
 use openttd_kernels::gui_api::show_found_town_window;
-use openttd_kernels::gui_api::show_framerate_window;
 use openttd_kernels::gui_api::show_gs_config_window;
-use openttd_kernels::gui_api::show_highscore_table;
 use openttd_kernels::gui_api::show_last_news_message;
 use openttd_kernels::gui_api::show_save_load_dialog;
 use openttd_kernels::gui_api::show_script_debug_window;
@@ -1418,7 +1416,10 @@ fn menu_click_graphs_or_league(index: i32) -> CallBackFunction {
         GRMN_CARGO_PAYMENT_RATES => show_cargo_payment_rates(),
         LTMN_PERFORMANCE_LEAGUE => show_performance_league_table(),
         LTMN_PERFORMANCE_RATING => show_performance_rating_detail(),
-        LTMN_HIGHSCORE => show_highscore_table(),
+        LTMN_HIGHSCORE => crate::highscore_gui::show_highscore_table(
+            i32::from(openttd_kernels::gui_api::SettingsProfile::SP_CUSTOM.to_underlying()),
+            -1,
+        ),
         _ => {
             if let Some(table) = league_table_with_number(index) {
                 show_script_league_table(table);
@@ -1800,7 +1801,7 @@ fn menu_click_help(index: i32) -> CallBackFunction {
         2 => iconsole_switch(),
         3 => show_script_debug_window(CompanyID::Invalid, ctrl_pressed()),
         4 => show_screenshot_window(),
-        5 => show_framerate_window(),
+        5 => crate::framerate_gui::show_framerate_window(),
         6 => show_about_window(),
         7 => show_sprite_aligner_window(),
         8 => toggle_bounding_boxes(),

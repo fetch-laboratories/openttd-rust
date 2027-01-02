@@ -29,11 +29,13 @@ mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
+mod framerate_gui;
 mod genworld_gui;
 mod goal_gui;
 mod graph_gui;
 mod group_gui;
 mod help_gui;
+mod highscore_gui;
 mod house_picker_gui;
 mod industry_gui;
 mod intro_gui;
@@ -176,6 +178,16 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
     ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
     (
+        "framerate_gui.cpp",
+        0,
+        &framerate_gui::FRAMERATE_DISPLAY_DESC,
+    ),
+    (
+        "framerate_gui.cpp",
+        1,
+        &framerate_gui::FRAMETIME_GRAPH_WINDOW_DESC,
+    ),
+    (
         "genworld_gui.cpp",
         0,
         &genworld_gui::GENERATE_LANDSCAPE_DESC,
@@ -207,6 +219,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
     ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
     ("help_gui.cpp", 0, &help_gui::HELPWIN_DESC),
+    ("highscore_gui.cpp", 0, &highscore_gui::HIGHSCORE_DESC),
+    ("highscore_gui.cpp", 1, &highscore_gui::ENDSCREEN_DESC),
     ("industry_gui.cpp", 0, &industry_gui::BUILD_INDUSTRY_DESC),
     ("industry_gui.cpp", 1, &industry_gui::INDUSTRY_VIEW_DESC),
     (
@@ -431,9 +445,11 @@ static WINDOWS: RustWindows = RustWindows {
     show_company: company_gui::show_company,
     show_company_finances: company_gui::show_company_finances,
     show_depot_window: depot_gui::show_depot_window,
+    show_end_game_chart: highscore_gui::show_end_game_chart,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
+    show_framerate_window: framerate_gui::show_framerate_window,
     show_generate_world_progress: genworld_gui::show_generate_world_progress,
     show_goal_question: goal_gui::show_goal_question,
     show_industry_view_window: industry_gui::show_industry_view_window,

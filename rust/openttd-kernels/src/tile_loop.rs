@@ -19,7 +19,6 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
 use crate::{ground, industry, services, town, trees, water};
 use std::ffi::c_uint;
-use std::mem::MaybeUninit;
 
 /// `feedbacks`: maximal length LFSR feedback terms, from 12-bit (for 64x64 maps) to 24-bit
 /// (for 4096x4096 maps). Extracted from <http://www.ece.cmu.edu/~koopman/lfsr/>. The length
@@ -180,11 +179,7 @@ pub(crate) unsafe fn dispatch<const AMBIENT: bool>(
 /// save/load. Callbacks are noexcept; reentry sees the cursor before this batch.
 pub(crate) unsafe fn run(inputs: trees::LoopInputs, services: *const Services) {
     let settings = trees::LoopSettings::new(inputs);
-    let mut storage = MaybeUninit::uninit();
-    // SAFETY: `RunTileLoop` runs in the game loop or world generation, serialized by the
-    // game-state mutex; the guard drops at the end of this body.
-    let _framerate =
-        unsafe { PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_LANDSCAPE) };
+    let _framerate = PerformanceAccumulator::new(PerformanceElement::PFE_GL_LANDSCAPE);
 
     // `Map::LogY()` and `TimerGameTick::counter` are the original's reads inside the
     // accumulator's scope, each read once for the batch; `run_batch` takes `Map::LogX()`

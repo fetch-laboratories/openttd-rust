@@ -24,7 +24,6 @@ use crate::math::clamp;
 use crate::services_assert::native_assert;
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
-use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -217,11 +216,7 @@ pub(crate) fn mx_close_all_channels() {
 )]
 pub(crate) unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
     static LAST_SAMPLES: AtomicU32 = AtomicU32::new(0);
-    let mut storage = MaybeUninit::uninit();
-    // SAFETY: The mixing thread is the only one that measures `PFE_SOUND`, whose measurements
-    // `framerate_gui.cpp` queues under its own lock.
-    let mut framerate =
-        unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_SOUND) };
+    let mut framerate = PerformanceMeasurer::new(PerformanceElement::PFE_SOUND);
     if samples != LAST_SAMPLES.load(Ordering::Relaxed) {
         framerate
             .set_expected_rate(f64::from(PLAY_RATE.load(Ordering::Relaxed)) / f64::from(samples));

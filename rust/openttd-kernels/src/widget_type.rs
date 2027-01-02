@@ -988,7 +988,7 @@ impl WidgetRef {
         /// Minimal horizontal size of only this widget.
         both min_x, set_min_x: u32;
         /// Minimal vertical size of only this widget.
-        both min_y, set_min_y: u32;
+        @public both min_y, set_min_y: u32;
         /// Set if minimum size is fixed and should not be resized.
         both absolute, set_absolute: bool;
         /// Unscaled Minimal horizontal size of only this widget.

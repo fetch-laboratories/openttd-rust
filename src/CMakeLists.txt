@@ -116,8 +116,6 @@ add_files(
     fios.h
     fios_gui.cpp
     fontcache.h
-    framerate_gui.cpp
-    framerate_type.h
     genworld.cpp
     genworld.h
     gfx_func.h
@@ -139,8 +137,6 @@ add_files(
     group_type.h
     gui.h
     heightmap.h
-    highscore.h
-    highscore_gui.cpp
     hotkeys.h
     house.h
     house_type.h
@@ -156,7 +152,6 @@ add_files(
     rust/console_ffi.h
     rust/console_services.cpp
     rust/console_table.h
-    rust/highscore_ffi.h
     rust/string_sink_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp

@@ -36,8 +36,6 @@ crate::abi::service_table! {
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
-        /// `ShowHighscoreTable()`.
-        pub show_highscore_table: extern "C" fn(),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
