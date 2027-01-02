@@ -10,12 +10,12 @@
 //! resolver callbacks can reenter.
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
+use super::Services;
 use super::resolver::IndustryAnimationBase;
-use super::{IndustryCost, Services, SpecHandle};
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::{ExpensesType, Price};
@@ -25,8 +25,8 @@ use crate::industry_type::{
     IndustryAnimationTrigger, IndustryGfx, IndustryRandomTrigger,
 };
 use crate::industrytype::{
-    IndustryBehaviour, IndustryBehaviours, IndustryTileSpec, IndustryTileSpecialFlag,
-    IndustryTileSpecialFlags, get_industry_spec, get_industry_tile_spec,
+    IndustryBehaviour, IndustryTileSpec, IndustryTileSpecialFlag, IndustryTileSpecialFlags,
+    get_industry_tile_spec,
 };
 use crate::map_func::World;
 use crate::newgrf_animation_base::AnimationBase;
@@ -36,7 +36,7 @@ use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTile
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::raw_field::read_field;
-use crate::services::CommandCostServices;
+use crate::services::CommandServices;
 use crate::settings_type::settings_client;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
@@ -44,7 +44,9 @@ use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::industry_land::INDUSTRY_ANIM_OFFS_TOFFEE;
-use crate::table::strings::STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
+use crate::table::strings::{
+    STR_ERROR_GENERIC_OBJECT_IN_THE_WAY, STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION,
+};
 use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
@@ -732,29 +734,20 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
     }
 }
 
-#[repr(C)]
-pub struct TilePolicyServices {
-    pub object_in_way: unsafe extern "C" fn(*mut IndustryCost, *const SpecHandle),
-    pub command_checks: *const crate::services::CommandServices,
-}
 /// `ClearTile_Industry`.
 ///
 /// # Safety
-/// Live tile and native stack result. Event and destruction callbacks may reenter;
+/// Live tile. Event and destruction callbacks may reenter;
 /// immutable specs remain live after owner destruction, with no owner borrow held.
 pub(crate) unsafe fn clear_tile_industry(
-    out: *mut IndustryCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
-    tiles: *const TileServices,
-    policy: *const TilePolicyServices,
-    costs: *const CommandCostServices,
+    tiles: &TileServices,
 ) {
-    let (tiles, policy, costs) = unsafe { (&*tiles, &*policy, &*costs) };
     let world = World::new(tiles.shared());
     let i = super::get_by_tile(&world.types, tile);
-    // SAFETY: A live industry under the game-state mutex; one field-sized load.
-    let indspec = get_industry_spec(unsafe { (*i).r#type });
+    let indspec = crate::industrytype::IndustrySpecRef::get(super::industry_type(i));
     // water can destroy industries
     // in editor you can bulldoze industries
     // with magic_bulldozer cheat you can destroy industries
@@ -764,8 +757,7 @@ pub(crate) unsafe fn clear_tile_industry(
         && !crate::cheat::magic_bulldozer())
         || flags.test(DoCommandFlag::Auto)
         || (current_company() == Owner::OWNER_WATER
-            && (IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })
-                .test(IndustryBehaviour::BuiltOnWater)
+            && (indspec.behaviour().test(IndustryBehaviour::BuiltOnWater)
                 || has_bit(
                     // SAFETY: A tile spec is a live record of the process-lifetime table.
                     unsafe {
@@ -775,9 +767,14 @@ pub(crate) unsafe fn clear_tile_industry(
                 )))
     {
         if flags.test(DoCommandFlag::Auto) {
-            unsafe { (policy.object_in_way)(out, indspec) };
+            crate::command::command_cost_with_param(
+                tiles.shared(),
+                out,
+                STR_ERROR_GENERIC_OBJECT_IN_THE_WAY,
+                u64::from(indspec.name().base()),
+            );
         } else {
-            (costs.error)(out.cast(), StringID::INVALID_STRING_ID.base());
+            out.error(StringID::INVALID_STRING_ID);
         }
         return;
     }
@@ -795,19 +792,14 @@ pub(crate) unsafe fn clear_tile_industry(
             super::delete_industry(i, super::industry_services());
         }
     }
-    let removal = unsafe { super::removal_cost((*indspec).removal_cost_multiplier) };
-    (costs.expense_money)(
-        out.cast(),
-        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-        removal,
-    );
+    let removal = super::removal_cost(indspec.removal_cost_multiplier());
+    out.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, removal);
 }
 /// The tables `TerraformTile_Industry` reaches.
 pub(crate) struct TerraformServices<'a> {
     pub shared: &'a crate::services::Services,
     pub tiles: &'a TileServices,
-    pub policy: &'a TilePolicyServices,
-    pub costs: &'a CommandCostServices,
+    pub command: &'a CommandServices,
 }
 /// Whether the leveled foundation is drawn below a `NewGRF` industry tile on a slope: what its
 /// callback says, if it has the callback. `indts` is the spec of its graphics `gfx`, and `context`
@@ -875,14 +867,14 @@ pub(crate) fn get_foundation_industry(
 /// Native complete cost sink and live tile. The resolver can reenter; no owner or
 /// map reference survives it. `LandscapeClear` returns its original full cost.
 pub(crate) unsafe fn terraform_tile_industry(
-    out: *mut IndustryCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
     tileh_new: Slope,
     w: &TerraformServices<'_>,
 ) {
-    let (shared, t, p, c) = (w.shared, w.tiles, w.policy, w.costs);
+    let (shared, t) = (w.shared, w.tiles);
     if crate::autoslope::autoslope_enabled() {
         // We imitate here TTDP's behaviour:
         //  - Both new and old slope must not be steep.
@@ -925,16 +917,12 @@ pub(crate) unsafe fn terraform_tile_industry(
             };
             if allow {
                 let foundation = crate::company::price(Price::PR_BUILD_FOUNDATION);
-                (c.expense_money)(
-                    out.cast(),
-                    ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-                    foundation,
-                );
+                out.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, foundation);
                 return;
             }
         }
     }
-    crate::landscape_cmd::clear_command(unsafe { &*p.command_checks }, out.cast(), tile, flags);
+    crate::landscape_cmd::clear_command(w.command, out, tile, flags);
 }
 
 /// `GetTileDesc_Industry`.

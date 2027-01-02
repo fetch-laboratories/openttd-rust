@@ -113,7 +113,7 @@ The original is the test: given the same input, both games must do the same. A c
   - `saveload::chunks::chunk!` for a chunk handler's ID and type, `saveload::descriptor::tables!` for a struct handler's tables, `saveload::next_row` for a chunk's rows.
   - `abi::service_table!` for every service table.
   - `game_state::ServiceSlot` and `services::{ByteSpan, ffi_slice, ffi_slice_mut}`.
-- **Test kit:** When repairing an existing game-state test, reuse `map_func::fixture::{TestMap, install, without_tiles}` for a test's map, `services_assert::isolate_test!` for a test that needs its own process, `test_kit::{FakeCost, FAKE_COMMAND_COSTS, ScopedTls}` and `test_tables::{noop*, const_*}`. Cargo runs each Rust test in its own process (`tools/test_processes.py`), so tests need no cross-test mutex.
+- **Test kit:** When repairing an existing game-state test, reuse `map_func::fixture::{TestMap, install, without_tiles}` for a test's map, `services_assert::isolate_test!` for a test that needs its own process, `test_kit::ScopedTls` and `test_tables::{noop*, const_*}`. Cargo runs each Rust test in its own process (`tools/test_processes.py`), so tests need no cross-test mutex.
 - **Style overrides:** Generic Rust style guidelines yield to [original vocabulary](#original-vocabulary), [fidelity](#fidelity), [where `unsafe` sits](#where-unsafe-sits) and [storage ports](#storage-ports).
 
 ### Original vocabulary

@@ -20,9 +20,10 @@
 //! reads the current vehicle's `hash_tile_next` after the visitor returns and never carries it
 //! across a visitor.
 use crate::aircraft::AircraftSubType;
+use crate::command_type::CommandCost;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
-use crate::services::{CommandCost, CommandServices, Cost};
+use crate::services::CommandServices;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_TRAIN_IN_THE_WAY;
@@ -473,7 +474,7 @@ pub(crate) fn ensure_no_train_on_track_bits(
 }
 /// The command result of a check: `CommandCost()` for `None`, and
 /// `CommandCost(STR_ERROR_TRAIN_IN_THE_WAY + type)` for `Some(type)`.
-fn command_cost(cost: Cost<'_>, blocker: Option<VehicleType>) {
+fn command_cost(cost: &mut CommandCost, blocker: Option<VehicleType>) {
     match blocker {
         Some(vehicle_type) => cost.error(StringID::from_base(
             STR_ERROR_TRAIN_IN_THE_WAY.base() + u32::from(vehicle_type.to_underlying()),
@@ -482,42 +483,49 @@ fn command_cost(cost: Cost<'_>, blocker: Option<VehicleType>) {
     }
 }
 /// `EnsureNoVehicleOnGround(tile)` for the native function, into `out`.
-#[allow(unsafe_code)]
+///
+/// # Safety
+/// `out` is a live `CommandCost` exclusive to the call.
+#[expect(
+    unsafe_code,
+    reason = "the native export and its borrow of the caller's live `CommandCost`"
+)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_occupancy_ground(
+pub unsafe extern "C" fn openttd_rust_occupancy_ground(
     command: &CommandServices,
     out: *mut CommandCost,
     tile: u32,
 ) {
-    command.no_vehicle(out, TileIndex::from_base(tile));
+    // SAFETY: The caller's contract.
+    command.no_vehicle(unsafe { &mut *out }, TileIndex::from_base(tile));
 }
 
 /// The command layer's checks, each writing its check's result into the command's cost.
 impl CommandServices {
     /// `EnsureNoVehicleOnGround(tile)`.
-    pub(crate) fn no_vehicle(&self, out: *mut CommandCost, tile: TileIndex) {
+    pub(crate) fn no_vehicle(&self, out: &mut CommandCost, tile: TileIndex) {
         command_cost(
-            Cost(out, self.cost),
+            out,
             ensure_no_vehicle_on_ground(&World::new(self.shared), tile),
         );
     }
     /// `EnsureNoTrainOnTrackBits(tile, track_bits)`.
-    pub(crate) fn no_train(&self, out: *mut CommandCost, tile: TileIndex, track_bits: TrackBits) {
+    pub(crate) fn no_train(&self, out: &mut CommandCost, tile: TileIndex, track_bits: TrackBits) {
         command_cost(
-            Cost(out, self.cost),
+            out,
             ensure_no_train_on_track_bits(self.shared.map(), tile, track_bits),
         );
     }
     /// `TunnelBridgeIsFree(tile, endtile, ignore)`.
     pub(crate) fn wormhole_free(
         &self,
-        out: *mut CommandCost,
+        out: &mut CommandCost,
         tile: TileIndex,
         endtile: TileIndex,
         ignore: Option<VehicleRef>,
     ) {
         command_cost(
-            Cost(out, self.cost),
+            out,
             tunnel_bridge_is_free(self.shared.map(), tile, endtile, ignore),
         );
     }
@@ -632,7 +640,6 @@ pub(crate) mod fixture {
 mod index_tests {
     use super::*;
     use crate::services::Services;
-    use std::cell::Cell;
 
     /// Tile (1, 1) of the fixture's 64x64 map. Its four corners are at height 1, so its
     /// highest pixel is 8.
@@ -926,34 +933,22 @@ mod index_tests {
         assert_eq!(free(&f, None), Some(VehicleType::VEH_ROAD));
     }
 
-    thread_local! {
-        /// The last string `CommandCost` received, or `None` after `CommandCost()`.
-        static RESULT: Cell<Option<u32>> = const { Cell::new(None) };
-    }
-    extern "C" fn error(_: *mut CommandCost, message: u32) {
-        RESULT.set(Some(message));
-    }
-    extern "C" fn zero(_: *mut CommandCost) {
-        RESULT.set(None);
-    }
-
     /// A check's result reaches the command's cost as `STR_ERROR_TRAIN_IN_THE_WAY` plus the
     /// vehicle type, or as an empty cost.
     #[test]
     fn command_check_writes_the_vehicle_type_after_the_train_error() {
         let mut f = Fixture::new();
-        let mut costs = crate::test_tables::COMMAND_COSTS;
-        costs.error = error;
-        costs.zero = zero;
         let mut command = crate::test_tables::COMMANDS;
         command.shared = f.shared;
-        command.cost = Box::leak(Box::new(costs));
-        RESULT.set(Some(0));
-        command.no_vehicle(ptr::null_mut(), TILE);
-        assert_eq!(RESULT.get(), None);
+        let mut out = CommandCost::new();
+        command.no_vehicle(&mut out, TILE);
+        assert!(out.succeeded());
         let ship = f.vehicle(VehicleType::VEH_SHIP, TILE, 0);
         f.insert(ship);
-        command.no_vehicle(ptr::null_mut(), TILE);
-        assert_eq!(RESULT.get(), Some(STR_ERROR_TRAIN_IN_THE_WAY.base() + 2));
+        command.no_vehicle(&mut out, TILE);
+        assert_eq!(
+            out.get_error_message().base(),
+            STR_ERROR_TRAIN_IN_THE_WAY.base() + 2
+        );
     }
 }

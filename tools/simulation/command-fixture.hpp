@@ -34,9 +34,9 @@ struct CommandProcHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...)> {
 		OpenTTDCommandResults results{};
 		Tret ret{};
 		if constexpr (std::is_same_v<Tret, CommandCost>) {
-			openttd_test_command_proc(Tcmd, {packed.data(), packed.size()}, flags.base(), reinterpret_cast<OpenTTDCommandCost *>(&ret), &results);
+			openttd_test_command_proc(Tcmd, {packed.data(), packed.size()}, flags.base(), &ret, &results);
 		} else {
-			openttd_test_command_proc(Tcmd, {packed.data(), packed.size()}, flags.base(), reinterpret_cast<OpenTTDCommandCost *>(&std::get<0>(ret)), &results);
+			openttd_test_command_proc(Tcmd, {packed.data(), packed.size()}, flags.base(), &std::get<0>(ret), &results);
 			EndianBufferReader reader{std::span<const uint8_t>(results.data, results.size)};
 			std::apply([&reader](auto &, auto &...values) { ((reader >> values), ...); }, ret);
 		}

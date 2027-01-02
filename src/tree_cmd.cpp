@@ -25,7 +25,6 @@
 
 #include "table/strings.h"
 
-#include "rust/command_cost_services.h"
 #include "rust/command_services_ffi.h"
 #include "rust/landscape_loop_ffi.h"
 #include "rust/services_ffi.h"

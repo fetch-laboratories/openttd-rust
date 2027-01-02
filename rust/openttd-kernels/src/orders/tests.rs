@@ -16,7 +16,7 @@ use super::{
     remove_from_shared,
 };
 use crate::cargo_type::CargoType;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::group_type::GroupID;
 use crate::order_type::{
@@ -25,7 +25,7 @@ use crate::order_type::{
     OrderNonStopFlags, OrderType, OrderUnloadType, VehicleOrderID,
 };
 use crate::pool::{PoolDescriptor, PoolSlot};
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
+use crate::services::ByteSpan;
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -84,12 +84,10 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
-        cost: &raw const FAKE_COSTS,
         command: command_table(),
         ..crate::test_tables::STATION_COMMANDS
     })
 }
-static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
 /// Name the fixture vehicle `index`.
 pub(crate) fn set_name(index: usize, name: &[u8]) {
     VehicleRef::of(slot(index).record.cast()).set_name(ByteSpan::of(name));
@@ -229,6 +227,7 @@ pub(crate) fn leaves() -> Fixture {
     let leaves = leak(Leaves {
         base,
         scheduler,
+        station_commands: station_commands(),
         vehicle_transactions: leak(crate::vehicle_transactions::TransactionServices {
             shared,
             groups: leak(crate::fleet::GroupServices {
@@ -237,7 +236,6 @@ pub(crate) fn leaves() -> Fixture {
             }),
             ..crate::test_tables::VEHICLE_TRANSACTION
         }),
-        ..crate::test_tables::ORDERS
     });
     Fixture {
         leaves,
@@ -629,35 +627,6 @@ fn view_full_load_is_load_type_two_or_three() {
     }
 }
 
-/// One native `CommandCost` error constructor call.
-#[derive(Debug, PartialEq, Eq)]
-enum Constructed {
-    /// `CommandCost(msg)`.
-    Error(u32),
-    /// `CommandCost(msg, extra_msg)`.
-    ErrorExtra(u32, u32),
-}
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static CONSTRUCTED: RefCell<Vec<Constructed>> = const { RefCell::new(Vec::new()) };
-}
-extern "C" fn cost_error(_: *mut CommandCost, msg: u32) {
-    CONSTRUCTED.with(|c| c.borrow_mut().push(Constructed::Error(msg)));
-}
-extern "C" fn cost_error_extra(_: *mut CommandCost, msg: u32, extra_msg: u32) {
-    CONSTRUCTED.with(|c| c.borrow_mut().push(Constructed::ErrorExtra(msg, extra_msg)));
-}
-extern "C" fn cost_zero(_: *mut CommandCost) {}
-extern "C" fn cost_success(_: *const CommandCost) -> bool {
-    true
-}
-static COSTS: CommandCostServices = CommandCostServices {
-    zero: cost_zero,
-    error: cost_error,
-    error_extra: cost_error_extra,
-    success: cost_success,
-    ..crate::test_tables::COMMAND_COSTS
-};
 extern "C" fn company() -> *const crate::company::Services {
     const COMPANY: crate::company::Services = crate::company::Services {
         shared: &crate::test_tables::SHARED,
@@ -675,7 +644,6 @@ fn order_errors_construct_the_original_command_costs() {
     let fixture = leaves();
     let base = fixture.leaves;
     let station_commands = leak(crate::station_cmd::CommandServicesTable {
-        cost: &raw const COSTS,
         command: leak(crate::services::CommandServices {
             company,
             ..crate::test_tables::COMMANDS
@@ -707,55 +675,60 @@ fn order_errors_construct_the_original_command_costs() {
     vehicle(1, VehicleType::VEH_ROAD);
     vehicle(2, VehicleType::VEH_SHIP);
     share(&[train]);
-    let cost = Cost(ptr::NonNull::dangling().as_ptr(), &COSTS);
     let flags = DoCommandFlags::EMPTY;
-    CONSTRUCTED.with(|c| c.borrow_mut().clear());
-    cmd_bulk_change_timetable(
-        s,
-        cost,
-        flags,
-        CmdBulkChangeTimetable {
-            veh: VehicleID::from_base(u32::try_from(SLOTS).unwrap()),
-            mtf: ModifyTimetableFlags::MTF_WAIT_TIME,
-            data: 0,
-        },
-    );
-    cmd_set_vehicle_on_time(
-        s,
-        cost,
-        flags,
-        CmdSetVehicleOnTime {
-            veh: VehicleID::from_base(0),
-            apply_to_group: false,
-        },
-    );
-    let order = order_with(|o| o.make_go_to_waypoint(StationID::from_base(0)));
-    for veh in 0..3 {
-        cmd_insert_order(
+    let mut results = Vec::new();
+    let mut record = |run: &mut dyn FnMut(&mut CommandCost)| {
+        let mut cost = CommandCost::new();
+        run(&mut cost);
+        assert!(cost.failed());
+        results.push((cost.get_error_message(), cost.get_extra_error_message()));
+    };
+    record(&mut |cost| {
+        cmd_bulk_change_timetable(
             s,
             cost,
             flags,
-            CmdInsertOrder {
-                veh: VehicleID::from_base(veh),
-                sel_ord: VehicleOrderID::from_base(0),
-                new_order: order,
+            CmdBulkChangeTimetable {
+                veh: VehicleID::from_base(u32::try_from(SLOTS).unwrap()),
+                mtf: ModifyTimetableFlags::MTF_WAIT_TIME,
+                data: 0,
             },
         );
+    });
+    record(&mut |cost| {
+        cmd_set_vehicle_on_time(
+            s,
+            cost,
+            flags,
+            CmdSetVehicleOnTime {
+                veh: VehicleID::from_base(0),
+                apply_to_group: false,
+            },
+        );
+    });
+    let order = order_with(|o| o.make_go_to_waypoint(StationID::from_base(0)));
+    for veh in 0..3 {
+        record(&mut |cost| {
+            cmd_insert_order(
+                s,
+                cost,
+                flags,
+                CmdInsertOrder {
+                    veh: VehicleID::from_base(veh),
+                    sel_ord: VehicleOrderID::from_base(0),
+                    new_order: order,
+                },
+            );
+        });
     }
     assert_eq!(
-        CONSTRUCTED.with(RefCell::take),
+        results,
         [
-            Constructed::Error(StringID::INVALID_STRING_ID.base()),
-            Constructed::Error(STR_ERROR_TIMETABLE_NOT_STARTED.base()),
-            Constructed::ErrorExtra(
-                STR_ERROR_CAN_T_ADD_ORDER.base(),
-                STR_ERROR_NO_RAIL_WAYPOINT.base()
-            ),
-            Constructed::ErrorExtra(
-                STR_ERROR_CAN_T_ADD_ORDER.base(),
-                STR_ERROR_NO_ROAD_WAYPOINT.base()
-            ),
-            Constructed::ErrorExtra(STR_ERROR_CAN_T_ADD_ORDER.base(), STR_ERROR_NO_BUOY.base()),
+            (StringID::INVALID_STRING_ID, StringID::INVALID_STRING_ID),
+            (STR_ERROR_TIMETABLE_NOT_STARTED, StringID::INVALID_STRING_ID),
+            (STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_RAIL_WAYPOINT),
+            (STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_ROAD_WAYPOINT),
+            (STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY),
         ]
     );
 }

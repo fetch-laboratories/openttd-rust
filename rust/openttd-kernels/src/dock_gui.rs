@@ -8,8 +8,7 @@
 //! The GUI to create amazing water objects (`dock_gui.cpp`, `dock_cmd.h`): the callbacks of the
 //! commands, which are what the core has of it. The windows stand in `dock_gui.rs` of `openttd-gui`.
 
-use crate::command_type::Commands;
-use crate::services::Cost;
+use crate::command_type::{CommandCost, Commands};
 use crate::services_assert::shared;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
@@ -25,7 +24,7 @@ fn play_construction_sound(tile: TileIndex) {
 }
 
 /// `CcBuildDocks`.
-pub(crate) fn cc_build_docks(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_build_docks(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.failed() {
         return;
     }
@@ -37,7 +36,7 @@ pub(crate) fn cc_build_docks(_: Commands, result: Cost<'_>, tile: TileIndex) {
 }
 
 /// `CcPlaySound_CONSTRUCTION_WATER`.
-pub(crate) fn cc_play_sound_construction_water(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_play_sound_construction_water(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.succeeded() {
         play_construction_sound(tile);
     }

@@ -1267,57 +1267,52 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
 
 /// The current order's refit in `VehicleEnterDepot` (`vehicle.cpp:1598-1615`), under the
 /// owner's company.
-#[allow(unsafe_code)]
 fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
     let r = s.refit;
     let base = r.common.base;
     let cur_company = current_company();
     set_current_company(v.owner());
-    // SAFETY: Both native results live on this stack for the synchronous command.
-    unsafe {
-        crate::command::with_cost(base.cost, |cost| {
-            crate::command::with_cost(base.cost, |temporary| {
-                let refit_cargo = v.current_order().refit_cargo();
-                // `Command<CMD_REFIT_VEHICLE>::Do(DoCommandFlag::Execute, v->index, v->current_order.GetRefitCargo(), 0xFF, false, false, 0)`.
-                crate::command::command_do(
-                    base.commands,
-                    cost,
-                    crate::tile_type::TileIndex::from_base(0),
-                    crate::command_type::DoCommandFlags::from_element(
-                        crate::command_type::DoCommandFlag::Execute,
-                    ),
-                    // SAFETY: The static refit table and the scope's live native costs.
-                    |flags| {
-                        refit::cmd_refit_vehicle(
-                            r,
-                            cost.0,
-                            temporary.0,
-                            flags,
-                            refit::CmdRefitVehicle {
-                                veh_id: index,
-                                new_cargo_type: refit_cargo,
-                                new_subtype: 0xff,
-                                auto_refit: false,
-                                only_this: false,
-                                num_vehicles: 0,
-                            },
-                        )
-                    },
-                );
-            });
-            set_current_company(cur_company);
-
-            depot_refit_result(v, index, cost, s);
+    crate::command::with_cost(|cost| {
+        crate::command::with_cost(|temporary| {
+            let refit_cargo = v.current_order().refit_cargo();
+            // `Command<CMD_REFIT_VEHICLE>::Do(DoCommandFlag::Execute, v->index, v->current_order.GetRefitCargo(), 0xFF, false, false, 0)`.
+            crate::command::command_do(
+                base.commands,
+                cost,
+                crate::tile_type::TileIndex::from_base(0),
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                ),
+                |cost, flags| {
+                    refit::cmd_refit_vehicle(
+                        r,
+                        cost,
+                        temporary,
+                        flags,
+                        refit::CmdRefitVehicle {
+                            veh_id: index,
+                            new_cargo_type: refit_cargo,
+                            new_subtype: 0xff,
+                            auto_refit: false,
+                            only_this: false,
+                            num_vehicles: 0,
+                        },
+                    )
+                },
+            );
         });
-    }
+        set_current_company(cur_company);
+
+        depot_refit_result(v, index, cost, s);
+    });
 }
 
 /// The outcome of the depot refit command in `VehicleEnterDepot` (`vehicle.cpp:1603-1614`),
-/// read from its native result `cost`.
+/// read from its result `cost`.
 fn depot_refit_result(
     v: VehicleRef,
     index: VehicleID,
-    cost: crate::services::Cost<'_>,
+    cost: &crate::command_type::CommandCost,
     s: &Services,
 ) {
     if cost.succeeded() {

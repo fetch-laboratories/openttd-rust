@@ -7,15 +7,14 @@
 
 //! The GUI for depots (`depot_gui.cpp`): the callback of the command that clones a vehicle.
 
-use crate::command_type::Commands;
-use crate::services::Cost;
+use crate::command_type::{CommandCost, Commands};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
 use crate::window::installed::show_vehicle_view_window;
 
 /// `CcCloneVehicle`: the callback after a vehicle is cloned. `result` is the result of the cloning
 /// command, and `veh_id` the cloned vehicle.
-pub(crate) fn cc_clone_vehicle(_cmd: Commands, result: Cost<'_>, veh_id: VehicleID) {
+pub(crate) fn cc_clone_vehicle(_cmd: Commands, result: &CommandCost, veh_id: VehicleID) {
     if result.failed() {
         return;
     }

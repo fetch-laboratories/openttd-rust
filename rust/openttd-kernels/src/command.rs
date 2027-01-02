@@ -16,8 +16,8 @@
 use crate::backup_type::CompanyBackup;
 use crate::command_func::{cmd_error, command_flags_to_dc_flags};
 use crate::command_type::{
-    CommandFlag, CommandFlags, CommandPauseLevel, CommandType, Commands, DoCommandFlag,
-    DoCommandFlags,
+    CommandCost, CommandFlag, CommandFlags, CommandPauseLevel, CommandType, Commands,
+    DoCommandFlag, DoCommandFlags,
 };
 use crate::company::{check_company_has_money, is_local_company, subtract_money_from_company_cost};
 use crate::company_func::{current_company, set_current_company};
@@ -33,7 +33,7 @@ use crate::network_type::ClientID;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
 use crate::openttd::{GameMode, PauseMode};
 use crate::script_instance::{Raised, ScriptUnwind, Unwound};
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost};
+use crate::services::{ByteSpan, CommandServices};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::string_type::StringValidationSettings;
@@ -120,7 +120,7 @@ pub(crate) fn internal_do_before(s: &CommandServices, top_level: bool, test: boo
 /// command execution, i.e. command from a command; `test`: test run of command?
 pub(crate) fn internal_do_after(
     s: &CommandServices,
-    res: Cost<'_>,
+    res: &mut CommandCost,
     flags: DoCommandFlags,
     top_level: bool,
     test: bool,
@@ -156,23 +156,23 @@ pub(crate) fn internal_do_after(
 /// command without one, which the test skips as the original's `if constexpr` does.
 pub(crate) fn command_do<T: Default>(
     s: &CommandServices,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
-    mut body: impl FnMut(DoCommandFlags) -> T,
+    mut body: impl FnMut(&mut CommandCost, DoCommandFlags) -> T,
 ) -> T {
     /* `body` never raises. */
-    command_do_unwinding(s, out, tile, flags, |flags| Ok(body(flags))).unwrap_or_default()
+    command_do_unwinding(s, out, tile, flags, |out, flags| Ok(body(out, flags))).unwrap_or_default()
 }
 
 /// [`command_do`] around a procedure that can raise. `Err` when it did: the nesting level is
 /// restored and nothing after the procedure runs, as while an exception unwinds.
 fn command_do_unwinding<T: Default>(
     s: &CommandServices,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
-    mut body: impl FnMut(DoCommandFlags) -> Result<T, Raised>,
+    mut body: impl FnMut(&mut CommandCost, DoCommandFlags) -> Result<T, Raised>,
 ) -> Result<T, Raised> {
     /* Do not even think about executing out-of-bounds tile-commands. */
     if tile_rejected(s.shared, tile, flags.test(DoCommandFlag::AllTiles)) {
@@ -187,7 +187,7 @@ fn command_do_unwinding<T: Default>(
     let top_level = is_top_level();
     if top_level || !flags.test(DoCommandFlag::Execute) {
         internal_do_before(s, top_level, true);
-        let res = body(flags.reset(DoCommandFlag::Execute))?;
+        let res = body(out, flags.reset(DoCommandFlag::Execute))?;
         internal_do_after(s, out, flags, is_top_level(), true); // Can modify res.
 
         if out.failed() || !flags.test(DoCommandFlag::Execute) {
@@ -198,41 +198,30 @@ fn command_do_unwinding<T: Default>(
     /* Execute the command here. All cost-relevant functions set the expenses type
      * themselves to the cost object at some point. */
     internal_do_before(s, is_top_level(), false);
-    let res = body(flags)?;
+    let res = body(out, flags)?;
     internal_do_after(s, out, flags, is_top_level(), false);
 
     Ok(res)
 }
 
 /// `Command<cmd>::Do(flags, args)` around the Rust procedure `body` of a command with no tile
-/// argument, whose result each caller discards. The shared table's `station_commands` getter
-/// gives the command and cost tables.
-#[allow(
-    unsafe_code,
-    reason = "the process-lifetime tables and the call-local native result"
-)]
+/// argument, whose result each caller discards.
 pub(crate) fn command_do_discard(
-    shared: &crate::services::Services,
+    command: &CommandServices,
     flags: DoCommandFlags,
-    mut body: impl FnMut(Cost<'_>, DoCommandFlags),
+    mut body: impl FnMut(&mut CommandCost, DoCommandFlags),
 ) {
-    // SAFETY: The getter returns the process-lifetime station command table, which names the
-    // process-lifetime command and cost tables; `with_cost` constructs and destroys the
-    // native result around the call.
-    unsafe {
-        let table = &*(shared.station_commands)();
-        with_cost(&*table.cost, |out| {
-            command_do(
-                &*table.command,
-                out,
-                TileIndex::from_base(0),
-                flags,
-                |flags| {
-                    body(out, flags);
-                },
-            );
-        });
-    }
+    with_cost(|out| {
+        command_do(
+            command,
+            out,
+            TileIndex::from_base(0),
+            flags,
+            |out, flags| {
+                body(out, flags);
+            },
+        );
+    });
 }
 
 /// `IsCommandAllowedWhilePaused`: returns whether the command is allowed while the game is
@@ -315,7 +304,7 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
 fn internal_execute_validate_test_and_prep_exec(
     s: &CommandServices,
     execution: &Execution,
-    res: Cost<'_>,
+    res: &mut CommandCost,
     estimate_only: bool,
     network_command: bool,
 ) -> (bool, bool, bool) {
@@ -369,8 +358,8 @@ fn update_signals_in_buffer(s: &CommandServices) {
 fn internal_execute_process_result(
     s: &CommandServices,
     mut execution: Execution,
-    res_test: Cost<'_>,
-    res_exec: Cost<'_>,
+    res_test: &CommandCost,
+    res_exec: &mut CommandCost,
     extra_cash: i64,
 ) {
     switch_mode(PersistentStorageMode::PSM_LEAVE_COMMAND, false);
@@ -444,7 +433,7 @@ fn internal_execute_process_result(
 /// `CommandCost` representing the error is written to `out`.
 pub(crate) fn command_cost_with_param(
     shared: &crate::services::Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     str: StringID,
     value: u64,
 ) {
@@ -454,14 +443,7 @@ pub(crate) fn command_cost_with_param(
             str,
             &[crate::strings_type::StringParameterData::Integer(value)],
         );
-        let message = message.as_bytes();
-        (out.1.set_encoded_message)(
-            out.0,
-            ByteSpan {
-                data: message.as_ptr(),
-                size: message.len(),
-            },
-        );
+        out.set_encoded_message(message);
     }
 }
 
@@ -526,7 +508,7 @@ const fn tile_pixel(coordinate: u32) -> i32 {
 /// command from this client?
 fn internal_post_result(
     s: &CommandServices,
-    res: Cost<'_>,
+    res: &mut CommandCost,
     tile: TileIndex,
     estimate_only: bool,
     only_sending: bool,
@@ -584,64 +566,28 @@ pub(crate) fn log_command_execution(
     );
 }
 
-/// Own one independently constructed native result for a synchronous nested call.
-/// The storage never moves while its native object is alive. No native layout is
-/// inspected, and construction/destruction are the only lifetime operations.
-/// # Safety
-/// The callback must not retain or return either the cost or its pointer, rebuild
-/// a Cost from that pointer outside the callback, destroy it, or send it elsewhere.
-/// Native callbacks may use the pointer only until they return synchronously.
-#[allow(unsafe_code, reason = "the native result lives on this stack frame")]
-pub(crate) unsafe fn with_cost<T>(
-    s: &CommandCostServices,
-    body: impl for<'a> FnOnce(Cost<'a>) -> T,
-) -> T {
-    struct Guard<'a>(*mut CommandCost, &'a CommandCostServices);
-    impl Drop for Guard<'_> {
-        fn drop(&mut self) {
-            // SAFETY: the guard is dropped before its storage, exactly once,
-            // and uses the actual pointer returned by native construction.
-            unsafe {
-                (self.1.destroy)(self.0);
-            }
-        }
-    }
-    let mut storage = std::mem::MaybeUninit::<crate::services::CommandCostStorage>::uninit();
-    // SAFETY: aligned stack capacity stays at this fixed address until the guard
-    // ends its native lifetime. Native static assertions prove the capacity.
-    let p = unsafe { (s.construct)(storage.as_mut_ptr()) };
-    let guard = Guard(p, s);
-    let result = body(Cost(p, s));
-    drop(guard);
-    result
+/// Own one stack-allocated [`CommandCost`] for a synchronous nested call.
+pub(crate) fn with_cost<T>(body: impl FnOnce(&mut CommandCost) -> T) -> T {
+    let mut cost = CommandCost::new();
+    body(&mut cost)
 }
 
-/// [`with_cost`] of `N` results, constructed in order and destroyed in reverse: the scratch
-/// results a procedure takes from its caller.
-#[expect(unsafe_code, reason = "the native results live on this stack frame")]
-pub(crate) fn with_costs<const N: usize, T>(
-    s: &CommandCostServices,
-    body: impl for<'a> FnOnce([Cost<'a>; N]) -> T,
-) -> T {
-    /// The results constructed so far.
-    struct Constructed<'a, const N: usize>([*mut CommandCost; N], usize, &'a CommandCostServices);
-    impl<const N: usize> Drop for Constructed<'_, N> {
-        fn drop(&mut self) {
-            for &cost in self.0[..self.1].iter().rev() {
-                // SAFETY: Native construction returned the pointer, and its storage lives.
-                unsafe { (self.2.destroy)(cost) };
-            }
-        }
-    }
-    let mut storage =
-        [const { std::mem::MaybeUninit::<crate::services::CommandCostStorage>::uninit() }; N];
-    let mut costs = Constructed([std::ptr::null_mut(); N], 0, s);
-    for slot in &mut storage {
-        // SAFETY: Aligned stack storage that stays in place until `costs` is dropped.
-        costs.0[costs.1] = unsafe { (s.construct)(slot.as_mut_ptr()) };
-        costs.1 += 1;
-    }
-    body(costs.0.map(|cost| Cost(cost, s)))
+/// Construct `N` scratch slots via `make` and pass `[a, b, ...]` to `body`, dropping them in
+/// reverse (LIFO) order (`c`, `b`, `a`) on normal return or unwind.
+fn with_lifo_slots<const N: usize, T, R>(
+    mut make: impl FnMut() -> T,
+    body: impl FnOnce([&mut T; N]) -> R,
+) -> R {
+    let mut slots = std::array::from_fn::<_, N, _>(|_| make());
+    let mut refs = slots.each_mut();
+    refs.reverse();
+    body(refs)
+}
+
+/// [`with_cost`] of `N` results, constructed in order and destroyed in reverse (LIFO):
+/// the scratch results a procedure takes from its caller.
+pub(crate) fn with_costs<const N: usize, T>(body: impl FnOnce([&mut CommandCost; N]) -> T) -> T {
+    with_lifo_slots(CommandCost::new, body)
 }
 
 /// A command as Rust posts and runs it: its argument struct, whose fields follow the
@@ -658,7 +604,7 @@ pub(crate) fn with_costs<const N: usize, T>(
 pub trait PostedCommand: PackCommand {
     /// `CommandTraits<cmd>::proc`: the procedure, over the process's tables. Its `CommandCost`
     /// goes to `out`, which is `CommandCost()` at the start.
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results;
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results;
 
     /// [`PostedCommand::proc`] for a caller with an exception slot, which a procedure that can
     /// raise fills. `CmdCompanyCtrl` alone can, when it starts an AI.
@@ -667,7 +613,7 @@ pub trait PostedCommand: PackCommand {
     /// The procedure raised.
     fn proc_unwinding(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         _unwind: *mut ScriptUnwind,
     ) -> Result<Self::Results, Raised> {
@@ -746,21 +692,21 @@ pub trait PostedCommand: PackCommand {
 
     /// `Do(flags, args...)`: [`command_do`] of this command. `take` gets its `CommandCost` and
     /// the results after it.
-    #[expect(unsafe_code, reason = "the call-local native result")]
-    fn run<T>(&self, flags: DoCommandFlags, take: impl FnOnce(Cost<'_>, Self::Results) -> T) -> T {
+    fn run<T>(
+        &self,
+        flags: DoCommandFlags,
+        take: impl FnOnce(&mut CommandCost, Self::Results) -> T,
+    ) -> T {
         let s = (crate::command_post::services().command)();
-        // SAFETY: The result stays native and live for the synchronous command.
-        unsafe {
-            with_cost(s.cost, |out| {
-                let results = command_do(s, out, self.tile(), flags, |flags| {
-                    /* The test run and the execution each start with `CommandCost()`. */
-                    out.zero();
-                    Some(self.proc(out, flags))
-                });
-                /* A rejected tile gives `Tret{}` with the error. */
-                take(out, results.unwrap_or_else(Self::Results::empty))
-            })
-        }
+        with_cost(|out| {
+            let results = command_do(s, out, self.tile(), flags, |out, flags| {
+                /* The test run and the execution each start with `CommandCost()`. */
+                out.zero();
+                Some(self.proc(out, flags))
+            });
+            /* A rejected tile gives `Tret{}` with the error. */
+            take(out, results.unwrap_or_else(Self::Results::empty))
+        })
     }
 
     /// `Do(CommandFlagsToDCFlags(GetCommandFlags<cmd>()), args...).Succeeded()`: whether the command
@@ -861,7 +807,7 @@ pub(crate) trait CommandPosting {
     /// Run the procedure and keep its results.
     fn run_proc(
         &mut self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         unwind: *mut ScriptUnwind,
     ) -> Unwound;
@@ -917,7 +863,7 @@ impl<C: PostedCommand> CommandPosting for Posting<C> {
     }
     fn run_proc(
         &mut self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         unwind: *mut ScriptUnwind,
     ) -> Unwound {
@@ -985,7 +931,6 @@ pub(crate) fn post_from_net(cp: &crate::network_command::CommandPacket) {
 
 /// `InternalPost`: post `posting`, and call the callback when the command was executed here.
 /// Returns `true` if the command succeeded, else `false`; `Err` when it raised.
-#[expect(unsafe_code, reason = "the call-local native result")]
 fn internal_post(posting: &mut dyn CommandPosting, post: Post) -> Result<bool, Raised> {
     let Post {
         err_message, tile, ..
@@ -1010,38 +955,34 @@ fn internal_post(posting: &mut dyn CommandPosting, post: Post) -> Result<bool, R
         posting.edit_client_ids(&set_client_id);
     }
 
-    // SAFETY: The result stays native and live for the synchronous procedure and steps.
-    unsafe {
-        with_cost(s.cost, |res| {
-            execute(posting, post, estimate_only, res)?;
-            internal_post_result(
-                s,
-                res,
+    with_cost(|res| {
+        execute(posting, post, estimate_only, res)?;
+        internal_post_result(
+            s,
+            res,
+            tile,
+            estimate_only,
+            only_sending,
+            err_message,
+            post.my_cmd,
+        );
+
+        if !estimate_only && !only_sending {
+            let reply = Reply {
+                cmd,
+                result: res,
                 tile,
-                estimate_only,
-                only_sending,
-                err_message,
-                post.my_cmd,
-            );
+                posting,
+            };
+            post.callback.call(&reply);
+        }
 
-            if !estimate_only && !only_sending {
-                let reply = Reply {
-                    cmd,
-                    result: res,
-                    tile,
-                    posting,
-                };
-                post.callback.call(&reply);
-            }
-
-            Ok(res.succeeded())
-        })
-    }
+        Ok(res.succeeded())
+    })
 }
 
 /// `Command<cmd>::Unsafe(STR_NULL, nullptr, true, false, location, args)`: [`execute`] without
 /// the admission and estimate steps of [`internal_post`], its result discarded.
-#[expect(unsafe_code, reason = "the call-local native result")]
 pub(crate) fn execute_unsafe<C: PostedCommand>(location: TileIndex, args: C) {
     let post = Post {
         err_message: crate::table::strings::STR_NULL,
@@ -1051,25 +992,20 @@ pub(crate) fn execute_unsafe<C: PostedCommand>(location: TileIndex, args: C) {
         tile: location,
         unwind: std::ptr::null_mut(),
     };
-    let s = (crate::command_post::services().command)();
-    // SAFETY: The result stays native and live for the synchronous procedure and steps.
-    unsafe {
-        with_cost(s.cost, |res| {
-            let _ = execute(&mut Posting::new(args), post, false, res);
-        });
-    }
+    with_cost(|res| {
+        let _ = execute(&mut Posting::new(args), post, false, res);
+    });
 }
 
 /// `Execute`: top-level network safe command execution without safety checks, its `CommandCost`
 /// in `res` and its other results in `posting`. `estimate_only`: whether to give only the
 /// estimate or also execute the command. `Err` when the procedure raised: the nesting level
 /// and the company are restored, and the storage mode stays, as while an exception unwinds.
-#[expect(unsafe_code, reason = "the call-local native result")]
 fn execute(
     posting: &mut dyn CommandPosting,
     post: Post,
     estimate_only: bool,
-    res: Cost<'_>,
+    res: &mut CommandCost,
 ) -> Unwound {
     let tables = crate::command_post::services();
     let s = (tables.command)();
@@ -1145,20 +1081,17 @@ fn execute(
     }
 
     /* Actually try and execute the command. */
-    // SAFETY: The result stays native and live for the synchronous procedure and steps.
-    unsafe {
-        with_cost(s.cost, |res2| {
-            posting.run_proc(res2, flags.set(DoCommandFlag::Execute), post.unwind)?;
+    with_cost(|res2| {
+        posting.run_proc(res2, flags.set(DoCommandFlag::Execute), post.unwind)?;
 
-            /* Convention: If the second result element is of type Money,
-             * this is the additional cash required for the command. */
-            let additional_money = posting.additional_money();
+        /* Convention: If the second result element is of type Money,
+         * this is the additional cash required for the command. */
+        let additional_money = posting.additional_money();
 
-            internal_execute_process_result(s, execution, res, res2, additional_money);
-            res.take(res2);
-            Ok(())
-        })
-    }
+        internal_execute_process_result(s, execution, res, res2, additional_money);
+        res.take(res2);
+        Ok(())
+    })
 }
 
 /// `Command<cmd>::Post` of a native caller. Returns whether the command succeeded; an
@@ -1215,9 +1148,8 @@ pub unsafe extern "C" fn openttd_rust_command_unsafe(
     results: &mut PackedResults,
     unwind: *mut ScriptUnwind,
 ) {
-    // SAFETY: The caller's contract.
-    let args = unsafe { posting.args.bytes() };
-    let s = (crate::command_post::services().command)();
+    // SAFETY: The caller's contract: `args` is readable and `out` is exclusive for the call.
+    let (args, out) = unsafe { (posting.args.bytes(), &mut *out) };
     crate::command_table::entry(posting.cmd).unpack(args, |command| {
         let post = Post {
             err_message: posting.err_message,
@@ -1227,7 +1159,7 @@ pub unsafe extern "C" fn openttd_rust_command_unsafe(
             tile: posting.location,
             unwind,
         };
-        let _ = execute(command, post, estimate_only, Cost(out, s.cost));
+        let _ = execute(command, post, estimate_only, out);
         command.write_results(results);
     });
 }
@@ -1236,13 +1168,13 @@ pub unsafe extern "C" fn openttd_rust_command_unsafe(
 /// `Err` when it raised.
 fn do_unwinding(
     command: &mut dyn CommandPosting,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     unwind: *mut ScriptUnwind,
 ) -> Unwound {
     let s = crate::command_post::command();
     let tile = command.tile();
-    command_do_unwinding(s, out, tile, flags, |flags| {
+    command_do_unwinding(s, out, tile, flags, |out, flags| {
         /* The test run and the execution each start with `CommandCost()`. */
         out.zero();
         command.run_proc(out, flags, unwind)
@@ -1268,9 +1200,8 @@ pub unsafe extern "C" fn openttd_rust_command_do(
     results: &mut PackedResults,
     unwind: *mut ScriptUnwind,
 ) {
-    // SAFETY: The caller's contract.
-    let args = unsafe { args.bytes() };
-    let out = Cost(out, crate::command_post::command().cost);
+    // SAFETY: The caller's contract: `args` is readable and `out` is exclusive for the call.
+    let (args, out) = unsafe { (args.bytes(), &mut *out) };
     crate::command_table::entry(cmd).unpack(args, |command| {
         /* A rejected tile runs nothing and leaves the results of `Tret{}`. */
         if do_unwinding(command, out, DoCommandFlags::from_base(flags), unwind).is_ok() {
@@ -1289,39 +1220,10 @@ mod money_tests {
     use super::*;
     use crate::company::Finances;
     use crate::economy_type::ExpensesType;
-    use crate::test_tables::{COMMAND_COSTS, COMMANDS};
+    use crate::test_kit::leak;
+    use crate::test_tables::COMMANDS;
     use std::cell::Cell;
 
-    /// The fixture's `CommandCost`: success, money and expense type.
-    #[derive(Clone, Copy)]
-    struct Result {
-        ok: bool,
-        money: i64,
-        expense: ExpensesType,
-    }
-    fn cost(result: &mut Result) -> *mut CommandCost {
-        std::ptr::from_mut(result).cast()
-    }
-    #[allow(unsafe_code, reason = "a load of the fixture's own result")]
-    fn of(cost: *const CommandCost) -> Result {
-        // SAFETY: Every fixture cost is a live `Result` of the test.
-        unsafe { cost.cast::<Result>().read() }
-    }
-    extern "C" fn success(cost: *const CommandCost) -> bool {
-        of(cost).ok
-    }
-    extern "C" fn money(cost: *const CommandCost) -> i64 {
-        of(cost).money
-    }
-    extern "C" fn expense(cost: *const CommandCost) -> ExpensesType {
-        of(cost).expense
-    }
-    #[allow(unsafe_code, reason = "a store to the fixture's own result")]
-    extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
-        CASH_ERROR.set(Some(message));
-        // SAFETY: Every fixture cost is a live `Result` of the test.
-        unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
-    }
     /// The shared table with the `infinite_money` setting at `value`, whose current company is the fixture's and whose local company is another.
     fn with_infinite_money(value: bool) -> &'static crate::services::Services {
         settings_game().difficulty.infinite_money.set(value);
@@ -1333,45 +1235,39 @@ mod money_tests {
 
     thread_local! {
         static OWNER: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
-        static CASH_ERROR: Cell<Option<u32>> = const { Cell::new(None) };
     }
     extern "C" fn local_company() -> u8 {
         1
     }
 
-    use crate::test_kit::leak;
-    /// Commands whose finance and infinite-money entries are never read.
-    fn unread(costs: &'static CommandCostServices) -> CommandServices {
-        let mut command = COMMANDS;
-        command.cost = costs;
-        command
+    /// A `CommandCost` initialized with `amount` and `expense`.
+    fn cost_of(expense: ExpensesType, amount: i64) -> CommandCost {
+        let mut cost = CommandCost::new();
+        cost.expense_money(expense, amount);
+        cost
     }
+
     /// `Do`'s steps around a procedure that wrote `result`: `InternalDoBefore`, then
     /// `InternalDoAfter`'s reconciliation of that result.
     fn run(
         command: &CommandServices,
-        result: &mut Result,
+        result: &mut CommandCost,
         flags: DoCommandFlags,
         top: bool,
         test: bool,
     ) {
         internal_do_before(command, false, test);
-        internal_do_after(command, Cost(cost(result), command.cost), flags, top, test);
+        internal_do_after(command, result, flags, top, test);
     }
 
-    /// A failed result, a nested call, bankruptcy and a cost query read no money.
-    fn check_short_circuits(costs: &CommandCostServices) {
-        let mut skipped = *costs;
-        skipped.money = crate::test_tables::unreachable1;
-        let command = unread(leak(skipped));
+    /// A failed result, a nested call, bankruptcy and a cost query read no finance state.
+    fn check_short_circuits() {
+        let command = COMMANDS;
         for test in [false, true] {
-            let mut failed = Result {
-                ok: false,
-                money: 0,
-                expense: ExpensesType::EXPENSES_CONSTRUCTION,
-            };
+            let mut failed = CommandCost::new();
+            failed.error(StringID::INVALID_STRING_ID);
             run(&command, &mut failed, DoCommandFlags::EMPTY, true, test);
-            assert!(!failed.ok);
+            assert!(failed.failed());
             for flags in [
                 DoCommandFlags::EMPTY,
                 DoCommandFlags::from_element(DoCommandFlag::Bankrupt),
@@ -1380,61 +1276,36 @@ mod money_tests {
                 if !test && flags.test(DoCommandFlag::QueryCost) {
                     continue;
                 }
-                let mut result = Result {
-                    ok: true,
-                    money: 50,
-                    expense: ExpensesType::EXPENSES_CONSTRUCTION,
-                };
+                let mut result = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, 50);
                 run(&command, &mut result, flags, flags.base() != 0, test);
-                assert!(result.ok, "flags {:#x} test {test}", flags.base());
+                assert!(result.succeeded(), "flags {:#x} test {test}", flags.base());
             }
         }
     }
 
     /// Non-positive amounts pass before any finance read; infinite money passes.
-    fn check_passes(costs: &'static CommandCostServices) {
-        let mut command = unread(costs);
+    fn check_passes() {
+        let mut command = COMMANDS;
         for amount in [-5, 0] {
-            let mut result = Result {
-                ok: true,
-                money: amount,
-                expense: ExpensesType::EXPENSES_CONSTRUCTION,
-            };
-            assert!(check_company_has_money(
-                command.shared,
-                Cost(cost(&mut result), costs)
-            ));
+            let mut result = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, amount);
+            assert!(check_company_has_money(command.shared, &mut result,));
         }
         command.shared = with_infinite_money(true);
-        let mut huge = Result {
-            ok: true,
-            money: i64::MAX,
-            expense: ExpensesType::EXPENSES_CONSTRUCTION,
-        };
-        assert!(check_company_has_money(
-            command.shared,
-            Cost(cost(&mut huge), costs)
-        ));
+        let mut huge = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, i64::MAX);
+        assert!(check_company_has_money(command.shared, &mut huge,));
     }
 
     #[test]
-    #[allow(unsafe_code, reason = "the zeroed finance record")]
+    #[expect(
+        unsafe_code,
+        reason = "reads the fixture company's live finance record"
+    )]
     fn money_short_circuits_and_cash_error() {
-        let mut costs_table = COMMAND_COSTS;
-        costs_table.success = success;
-        costs_table.money = money;
-        costs_table.expense = expense;
-        costs_table.make_error = make_error;
-        let costs = leak(costs_table);
-        check_short_circuits(costs);
-        check_passes(costs);
+        check_short_circuits();
+        check_passes();
 
-        let mut command = unread(costs);
-        let mut huge = Result {
-            ok: true,
-            money: i64::MAX,
-            expense: ExpensesType::EXPENSES_CONSTRUCTION,
-        };
+        let mut command = COMMANDS;
+        let huge = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, i64::MAX);
 
         // Company 0 holds 20: a cost of 21 fails once through the cash error, unchanged, and
         // the company, which is not the local company, gets no encoded message.
@@ -1443,45 +1314,33 @@ mod money_tests {
         let company = companies.add(CompanyID::from_base(0), |c| c.finances.money = 20);
         OWNER.set(company.finances());
         set_current_company(CompanyID::from_base(0));
-        CASH_ERROR.set(None);
-        let mut short = Result {
-            ok: true,
-            money: 21,
-            expense: ExpensesType::EXPENSES_CONSTRUCTION,
-        };
-        assert!(!check_company_has_money(
-            command.shared,
-            Cost(cost(&mut short), costs)
-        ));
+        let mut short = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, 21);
+        assert!(!check_company_has_money(command.shared, &mut short,));
         assert_eq!(
-            (short.ok, short.money, CASH_ERROR.get()),
+            (
+                short.succeeded(),
+                short.get_cost(),
+                short.get_error_message(),
+                short.encoded_message(),
+            ),
             (
                 false,
                 21,
-                Some(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base())
+                STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
+                &[][..],
             )
         );
 
-        // A zero cost subtracts nothing and reads no expense type.
-        let mut no_expense = *costs;
-        no_expense.expense = crate::test_tables::unreachable1;
-        let mut zero = Result {
-            ok: true,
-            money: 0,
-            expense: ExpensesType::EXPENSES_CONSTRUCTION,
-        };
-        subtract_money_from_company_cost(Cost(cost(&mut zero), &no_expense));
+        // A zero cost subtracts nothing.
+        let zero = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, 0);
+        subtract_money_from_company_cost(&zero);
         // Executed top-level commands subtract construction, revenue and running costs.
         for (amount, kind) in [
             (5, ExpensesType::EXPENSES_CONSTRUCTION),
             (-3, ExpensesType::EXPENSES_ROADVEH_REVENUE),
             (2, ExpensesType::EXPENSES_ROADVEH_RUN),
         ] {
-            let mut result = Result {
-                ok: true,
-                money: amount,
-                expense: kind,
-            };
+            let mut result = cost_of(kind, amount);
             run(&command, &mut result, DoCommandFlags::EMPTY, true, false);
         }
         // SAFETY: The company's live record; no call runs while the borrow lasts.
@@ -1498,7 +1357,7 @@ mod money_tests {
         );
         // An invalid current company subtracts nothing.
         set_current_company(CompanyID::from_base(18));
-        subtract_money_from_company_cost(Cost(cost(&mut huge), &no_expense));
+        subtract_money_from_company_cost(&huge);
         // SAFETY: As above.
         let owner = unsafe { &*OWNER.get() };
         assert_eq!(owner.money, 16);
@@ -1544,6 +1403,44 @@ mod lifecycle_tests {
                 line("cmdf: 00001234; 1a; 03; 00000047; 00000000;  (CmdPause)"),
             ]
         );
+    }
+
+    /// `with_costs` drops `[a, b, c]` in strict LIFO order (`c`, `b`, `a`).
+    #[test]
+    fn with_costs_drops_slots_in_lifo_order() {
+        use std::cell::RefCell;
+
+        struct Tagged<'a> {
+            label: &'static str,
+            dropped: &'a RefCell<Vec<&'static str>>,
+        }
+        impl Drop for Tagged<'_> {
+            fn drop(&mut self) {
+                self.dropped.borrow_mut().push(self.label);
+            }
+        }
+
+        let dropped = RefCell::new(Vec::new());
+        with_lifo_slots(
+            || Tagged {
+                label: "",
+                dropped: &dropped,
+            },
+            |[a, b, c]| {
+                a.label = "a";
+                b.label = "b";
+                c.label = "c";
+            },
+        );
+        assert_eq!(*dropped.borrow(), ["c", "b", "a"]);
+
+        // `with_costs` maps `a`, `b`, `c` to descending backing-array indices so `c` drops first.
+        with_costs(|[a, b, c]| {
+            let pa = std::ptr::from_ref(a) as usize;
+            let pb = std::ptr::from_ref(b) as usize;
+            let pc = std::ptr::from_ref(c) as usize;
+            assert!(pc < pb && pb < pa);
+        });
     }
 
     /// `IsCommandAllowedWhilePaused` asserts `IsValidCommand(cmd)` before it reads the game

@@ -15,7 +15,6 @@ struct OpenTTDIndustryResolverServices;
 #include <stdint.h>
 #include "byte_span_ffi.h"
 #include "services_ffi.h"
-#include "command_services_ffi.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -53,14 +52,6 @@ typedef struct OpenTTDIndustryConstructionRequest {
 	uint16_t random_bits;
 	uint8_t type, founder;
 } OpenTTDIndustryConstructionRequest;
-/** Native stack cost operations consumed by industry policy. */
-#ifdef __cplusplus
-typedef class CommandCost OpenTTDIndustryCost;
-#else
-typedef struct CommandCost OpenTTDIndustryCost;
-#endif
-typedef struct OpenTTDIndustryTilePolicyServices OpenTTDIndustryTilePolicyServices;
-struct OpenTTDIndustrySpecHandle;
 void openttd_rust_industry_production_callback(Industry *industry, int reason, const OpenTTDIndustryServices *services);
 /** Consumed immutable tile acceptance properties, not a live industry view. */
 typedef struct OpenTTDIndustryTileAcceptance {
@@ -76,6 +67,5 @@ typedef struct OpenTTDIndustryConflictKinds { uint8_t kinds[3]; } OpenTTDIndustr
 #endif
 #ifdef __cplusplus
 const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept;
-const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 #endif
 #endif

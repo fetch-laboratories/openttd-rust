@@ -5,14 +5,12 @@
 use super::{CommonServices, vehicle_set};
 use crate::cargo_type::CargoType;
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
 use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
-use crate::services::CommandCost;
-use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::table::strings::{
@@ -123,9 +121,9 @@ unsafe fn get_refit_cost_factor(
 /// `GetRefitCost`: learn the price of refitting a certain engine. `v` can be
 /// null. The price is added to `out`; returns whether the refit is allowed as
 /// an auto-refit.
-pub(super) unsafe fn get_refit_cost(
+pub(super) fn get_refit_cost(
     s: &Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     v: Option<VehicleRef>,
     engine_type: EngineID,
     new_cargo_type: CargoType,
@@ -166,9 +164,8 @@ pub(super) unsafe fn get_refit_cost(
         e.get_grf(s.capabilities.shared),
         -10,
     );
-    (s.common.base.cost.expense_money)(
-        out,
-        expense.to_underlying(),
+    out.expense_money(
+        expense,
         if negative {
             amount.saturating_neg()
         } else {
@@ -211,10 +208,10 @@ struct RefitVehicleArgs {
 /// the whole chain; `new_subtype` 0xFF means to try keeping the same subtype
 /// according to `GetBestFittingSubType()`. Adds the refit cost to `cost` and
 /// returns the refitted capacity and mail capacity (aircraft).
-unsafe fn refit_vehicle(
+fn refit_vehicle(
     s: &Services,
-    cost: *mut CommandCost,
-    temp: *mut CommandCost,
+    cost: &mut CommandCost,
+    temp: &mut CommandCost,
     args: RefitVehicleArgs,
 ) -> Capacity {
     let RefitVehicleArgs {
@@ -233,9 +230,7 @@ unsafe fn refit_vehicle(
         new_subtype,
         auto_refit,
     );
-    let c = s.common;
-    let b = c.base;
-    (b.cost.expense_money)(cost, handle.get_expense_type(false).to_underlying(), 0);
+    cost.expense_money(handle.get_expense_type(false), 0);
     let mut total = Capacity::default();
     let mut mail_total = 0_u32;
     let mut vehicles_to_refit = Vec::new();
@@ -327,16 +322,14 @@ unsafe fn refit_vehicle(
             /* Restore the original cargo type */
             v.set_cargo_type(temp_cargo_type);
             v.set_cargo_subtype(temp_subtype);
-            let allowed = unsafe {
-                get_refit_cost(
-                    s,
-                    temp,
-                    Some(v),
-                    v.engine_type(),
-                    new_cargo_type,
-                    actual_subtype,
-                )
-            };
+            let allowed = get_refit_cost(
+                s,
+                temp,
+                Some(v),
+                v.engine_type(),
+                new_cargo_type,
+                actual_subtype,
+            );
             if automatic && !flags.test(DoCommandFlag::QueryCost) && !allowed {
                 /* Sorry, auto-refitting not allowed, subtract the cargo amount again from the total.
                  * When querrying cost/capacity (for example in order refit GUI), we always assume 'allowed'.
@@ -355,7 +348,7 @@ unsafe fn refit_vehicle(
                 }
                 break 'visit;
             }
-            (b.cost.add)(cost, temp);
+            cost.add_cost_from(temp);
             /* Record the refitting.
              * Do not execute the refitting immediately, so DetermineCapacity and GetRefitCost do the same in test and exec run.
              * (weird NewGRFs)
@@ -425,36 +418,25 @@ command_args!(CMD_REFIT_VEHICLE: CmdRefitVehicle {
 }, location -> (u32, u16, crate::cargo_type::CargoArray));
 
 impl PostedCommand for CmdRefitVehicle {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        let refit = with_costs(out.1, |[temporary]| {
-            // SAFETY: The module's contract: live results and process-lifetime tables.
-            unsafe {
-                cmd_refit_vehicle(
-                    crate::command_post::vehicle_build().refit,
-                    out.0,
-                    temporary.0,
-                    flags,
-                    *self,
-                )
-            }
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        let refit = with_costs(|[temporary]| {
+            cmd_refit_vehicle(
+                crate::command_post::vehicle_build().refit,
+                out,
+                temporary,
+                flags,
+                *self,
+            )
         });
         (refit.total, refit.mail, refit.cargo)
     }
 }
 
 /// `CmdRefitVehicle`: refits a vehicle to the specified cargo type.
-///
-/// # Safety
-/// Immutable tables and distinct native stack cost slots remain live. The
-/// serialized owner and callback preconditions match the original commands.
-pub(crate) unsafe fn cmd_refit_vehicle(
+pub(crate) fn cmd_refit_vehicle(
     s: &Services,
-    cost: *mut CommandCost,
-    temp: *mut CommandCost,
+    cost: &mut CommandCost,
+    temp: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdRefitVehicle,
 ) -> Capacity {
@@ -470,22 +452,20 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let b = c.base;
     let Some(record) = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders())
     else {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return Capacity::default();
     };
     /* Don't allow disasters and sparks and such to be refitted.
      * We cannot check for IsPrimaryVehicle as autoreplace also refits in free wagon chains. */
     let kind = record.r#type();
     if !crate::vehicle_func::is_company_buildable_vehicle_type(kind) {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return Capacity::default();
     }
     let front_handle = record.first();
-    unsafe {
-        b.commands
-            .ownership(cost, front_handle.owner(), TileIndex::from_base(0));
-    }
-    if !(b.cost.success)(cost) {
+    b.commands
+        .ownership(cost, front_handle.owner(), TileIndex::from_base(0));
+    if !cost.succeeded() {
         return Capacity::default();
     }
     // used by autoreplace/renew
@@ -493,7 +473,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
     /* Don't allow shadows and such to be refitted. */
     if record != front_handle && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return Capacity::default();
     }
     let loading = || {
@@ -512,23 +492,22 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         // refit inside depots
         && !crate::vehicle_base::is_stopped_in_depot(front_handle, s.train.physics)
     {
-        (b.cost.error)(
-            cost,
+        cost.error(crate::strings_type::StringID::from_base(
             STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.base()
                 + u32::from(front_handle.r#type().to_underlying()),
-        );
+        ));
         return Capacity::default();
     }
     if front_handle
         .vehstatus()
         .test(crate::vehicle_base::VehState::Crashed)
     {
-        (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
+        cost.error(STR_ERROR_VEHICLE_IS_DESTROYED);
         return Capacity::default();
     }
     /* Check cargo */
     if new_cargo_type >= CargoType::NUM_CARGO {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return Capacity::default();
     }
     /* For ships and aircraft there is always only one. */
@@ -536,22 +515,20 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         front_handle.r#type(),
         VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT
     );
-    let result = unsafe {
-        refit_vehicle(
-            s,
-            cost,
-            temp,
-            RefitVehicleArgs {
-                v: record,
-                only_this,
-                num_vehicles,
-                new_cargo_type,
-                new_subtype,
-                flags,
-                auto_refit,
-            },
-        )
-    };
+    let result = refit_vehicle(
+        s,
+        cost,
+        temp,
+        RefitVehicleArgs {
+            v: record,
+            only_this,
+            num_vehicles,
+            new_cargo_type,
+            new_subtype,
+            flags,
+            auto_refit,
+        },
+    );
     if flags.test(DoCommandFlag::Execute) {
         /* Update the cached variables */
         match record.r#type() {

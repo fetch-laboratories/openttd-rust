@@ -37,17 +37,6 @@ use crate::tree_map::{
 };
 use std::sync::OnceLock;
 
-/// `CommandCost(message)` into `out` through the production cost writer, for the native
-/// observation that the `error` callback receives all 32 bits of a string.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_command_cost_error(
-    costs: &crate::services::CommandCostServices,
-    out: *mut crate::services::CommandCost,
-    message: u32,
-) {
-    crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
-}
-
 /// `SafeLoad(filename, fop, dft, newgm, subdir)`, for `session-console.cpp`: 1 when it loaded, and
 /// 0 also where the frame then holds an exception or a continuation.
 ///
@@ -375,26 +364,6 @@ crate::abi::shared_records! {
     }
 }
 
-/// Nested `CommandCost` results on the stack stay distinct, and each is
-/// destroyed on return.
-/// # Safety
-/// The supplied table constructs and destroys native objects in the advertised storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_command_stack_probe(
-    s: &crate::services::CommandCostServices,
-) -> u8 {
-    u8::from(unsafe {
-        /* SAFETY: synchronous costs never escape or outlive this call. */
-        crate::command::with_cost(s, |outer| {
-            crate::command::with_cost(s, |inner| {
-                outer.zero();
-                inner.zero();
-                outer.0 != inner.0 && outer.succeeded() && inner.succeeded()
-            })
-        })
-    })
-}
-
 /// Observe GRF text bytes and language state, which saves do not contain.
 /// # Safety
 /// The visitor is synchronous and may read, but cannot mutate, the text table.
@@ -419,12 +388,14 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_object_generate(
     s: *const crate::objects::ObjectServices,
-    out: *mut crate::services::CommandCost,
-    tmp: *mut crate::services::CommandCost,
-    aux: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
+    tmp: *mut crate::command_type::CommandCost,
+    aux: *mut crate::command_type::CommandCost,
 ) -> u8 {
     // SAFETY: This module's contract: `s` and the three costs are live for the call.
-    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux) }.is_ok())
+    u8::from(
+        unsafe { crate::objects::generate_objects(s, &mut *out, &mut *tmp, &mut *aux) }.is_ok(),
+    )
 }
 
 /// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.
@@ -467,12 +438,13 @@ pub unsafe extern "C" fn openttd_test_command_proc(
     cmd: crate::command_type::Commands,
     args: crate::services::ByteSpan,
     flags: u16,
-    out: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
     results: &mut crate::command::PackedResults,
 ) {
     // SAFETY: The caller's contract.
     let args = unsafe { args.bytes() };
-    let out = crate::services::Cost(out, crate::command_post::command().cost);
+    // SAFETY: The caller's contract: `out` is a live `CommandCost` exclusive to the call.
+    let out = unsafe { &mut *out };
     let flags = crate::command_type::DoCommandFlags::from_base(flags);
     crate::command_table::entry(cmd).unpack(args, |command| {
         let _ = command.run_proc(out, flags, std::ptr::null_mut());
@@ -790,36 +762,6 @@ pub unsafe extern "C" fn openttd_test_order_list_delete(list: *mut crate::orders
     if !list.is_null() {
         // SAFETY: The fixture's live list of `ORDER_LIST_POOL`, not read after deletion.
         unsafe { crate::orders::ORDER_LIST_POOL.delete(list) };
-    }
-}
-
-/// `new (CompanyID(index)) Company(name_1, is_ai)` in the production company pool, for
-/// `src/tests/company_economy.cpp`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_company_new_at(
-    index: u8,
-    name_1: u32,
-    is_ai: bool,
-) -> *mut crate::company_base::Company {
-    crate::company_base::new_company_at(
-        crate::company_type::CompanyID::from_base(index),
-        crate::strings_type::StringID::from_base(name_1),
-        is_ai,
-    )
-    .expect("valid free company slot")
-}
-
-/// `delete c` of a `Company` in the production company pool, for `src/tests/company_economy.cpp`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and deletes a live Company item"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_company_delete(c: *mut crate::company_base::Company) {
-    if !c.is_null() {
-        // SAFETY: The fixture's live company in `COMPANY_POOL`, not read after deletion.
-        unsafe { crate::company_base::delete_company(c) };
     }
 }
 

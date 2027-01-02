@@ -1,0 +1,50 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_owned_bytes_drop": 1
+    },
+    "reason": "Drops a RustVector<uint8_t> heap buffer inside C++ CommandCost::ClearMessage() (called from ~CommandCost, copy assignment, and move assignment), allowing OpenTTDEncodedMessage to delegate heap storage to private-field NativeVec<u8> while retiring all 20 OpenTTDCommandCostServices callback slots and openttd_test_command_cost_error/openttd_test_command_stack_probe.",
+    "existing_alternatives": "Passing an empty span to RustBytesAssign retains heap capacity (and never frees the Vec buffer), while manual Drop on EncodedMessage would reintroduce unsafe raw-pointer management; a 3-line destructor export matches owned_bytes.h's existing openttd_rust_owned_bytes_assign export.",
+    "retirement_condition": "When C++ CommandCost (~CommandCost and its copy/move assignment operators) and owned_bytes.h retire with the remaining C++ callers (script_object.hpp, network, GUI) in Phase 6 (#1780).",
+    "retiring_owner": "#1780"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-command_cost.h": 16,
+      "abi-table-landscape_command.h": 8,
+      "abi-table-object.h": 12,
+      "abi-table-water_command.h": 10
+    },
+    "reason": "Generates OpenTTDEncodedMessage and OpenTTDCommandCost from Rust shared_records! (abi-record-command_cost.h) to replace the retired OpenTTDCommandCostServices 20-slot callback table, and converts three previously handwritten C++ service-table headers (OpenTTDLandscapeCommandServices, OpenTTDObjectServices, OpenTTDWaterCommandServices) to generated service_table! headers after dropping their .cost/.costs fields (removing 42 generated lines across 10 retired/shrunk headers and retiring 4 handwritten src/rust/command_cost_*.h headers).",
+    "existing_alternatives": "Handwriting struct OpenTTDCommandCost or keeping the three handwritten service-table structs violates ADR 0001 and tools/table-headers.py's generated service_table!/shared_records! standard.",
+    "retirement_condition": "When C++ CommandCost and the remaining landscape/object/water service tables retire in Phase 6 (#1780).",
+    "retiring_owner": "#1780"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/migration/windows-abi.cpp": 46
+    },
+    "reason": "Cross-ABI probe for CommandCost and 15-byte SSO EncodedMessage (32-bit StringID width, 15-byte inline vs 16/32-byte heap copy/move/overwrite/drop, and ScalarsOnly), replacing the retired openttd_test_command_cost_error/openttd_test_command_stack_probe test exports while keeping cross-language ABI verification on Linux/macOS/Windows.",
+    "existing_alternatives": "Pure Rust unit tests cannot exercise the C++ CommandCost subclass copy/move/destructor and RustBytesAssign/RustBytesDrop ABI across MSVC/Clang/GCC.",
+    "retirement_condition": "When the C++ CommandCost wrapper and src/script/api/script_object.hpp retire in Phase 6 (#1780, tracked on #736).",
+    "retiring_owner": "#1780"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_cmd.rs | impl<'a> Ctx<'a> > fn cmd_convert_road | allow clippy::if_not_else",
+    "to": "rust/openttd-kernels/src/road_cmd.rs | impl Ctx<'_> > fn cmd_convert_road | allow clippy::if_not_else"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/water_cmd.rs | impl<'a> Ctx<'a> > fn do_build_lock | allow clippy::too_many_lines",
+    "to": "rust/openttd-kernels/src/water_cmd.rs | impl Ctx<'_> > fn do_build_lock | allow clippy::too_many_lines"
+  }
+]

@@ -363,7 +363,7 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 				return (cancellation == 0 && is_set != 0) || (cancellation == 1 && is_set == 0);
 			});
 			CommandCost out, tmp, aux;
-			caught = openttd_test_object_generate(&GetRustObjectServices(), RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux)) == 0;
+			caught = openttd_test_object_generate(&GetRustObjectServices(), &out, &tmp, &aux) == 0;
 			openttd_test_observe_generation_progress(nullptr);
 #else
 			try {

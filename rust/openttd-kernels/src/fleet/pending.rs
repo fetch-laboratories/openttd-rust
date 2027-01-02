@@ -141,73 +141,69 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
             ExpensesType::EXPENSES_NEW_VEHICLES,
         );
         // `v->index` is the map's key: the pool stores each vehicle at its index.
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            crate::command::with_cost(base.cost, |res| {
-                crate::fleet::transactions::command(
-                    base,
-                    res,
-                    TileIndex::from_base(0),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
-                        super::transactions::cmd_autoreplace_vehicle(
-                            w,
-                            res,
-                            flags,
-                            CmdAutoreplaceVehicle { veh_id: id },
-                        );
-                    },
-                );
-                crate::company::subtract_money_from_company(
-                    -i64::from(c.engine_renew_money()),
-                    ExpensesType::EXPENSES_NEW_VEHICLES,
-                );
+        crate::command::with_cost(|res| {
+            crate::fleet::transactions::command(
+                base,
+                res,
+                TileIndex::from_base(0),
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                |res, flags| {
+                    super::transactions::cmd_autoreplace_vehicle(
+                        w,
+                        res,
+                        flags,
+                        CmdAutoreplaceVehicle { veh_id: id },
+                    );
+                },
+            );
+            crate::company::subtract_money_from_company(
+                -i64::from(c.engine_renew_money()),
+                ExpensesType::EXPENSES_NEW_VEHICLES,
+            );
 
-                if !w.is_local_company() {
-                    return;
-                }
+            if !w.is_local_company() {
+                return;
+            }
 
-                if res.succeeded() {
-                    crate::texteff::show_cost_or_income_animation(x, y, z, res.get_cost());
-                    return;
-                }
+            if res.succeeded() {
+                crate::texteff::show_cost_or_income_animation(x, y, z, res.get_cost());
+                return;
+            }
 
-                let mut error_message = res.get_error_message();
-                if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO
-                    || error_message == StringID::INVALID_STRING_ID
-                {
-                    return;
-                }
+            let mut error_message = res.get_error_message();
+            if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO
+                || error_message == StringID::INVALID_STRING_ID
+            {
+                return;
+            }
 
-                if error_message == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY {
-                    error_message = STR_ERROR_AUTOREPLACE_MONEY_LIMIT;
-                }
+            if error_message == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY {
+                error_message = STR_ERROR_AUTOREPLACE_MONEY_LIMIT;
+            }
 
-                // The vehicle may be sold by now; `v->index` is still the map's key.
-                let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT {
-                    crate::strings_func::get_encoded_string(
-                        error_message,
-                        &[Integer(u64::from(id.base()))],
-                    )
-                } else {
-                    crate::strings_func::get_encoded_string(
-                        STR_NEWS_VEHICLE_AUTORENEW_FAILED,
-                        &[
-                            Integer(u64::from(id.base())),
-                            Integer(u64::from(error_message.base())),
-                            Empty,
-                        ],
-                    )
-                };
+            // The vehicle may be sold by now; `v->index` is still the map's key.
+            let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT {
+                crate::strings_func::get_encoded_string(
+                    error_message,
+                    &[Integer(u64::from(id.base()))],
+                )
+            } else {
+                crate::strings_func::get_encoded_string(
+                    STR_NEWS_VEHICLE_AUTORENEW_FAILED,
+                    &[
+                        Integer(u64::from(id.base())),
+                        Integer(u64::from(error_message.base())),
+                        Empty,
+                    ],
+                )
+            };
 
-                crate::news_func::add_vehicle_advice_news_item(
-                    AdviceType::AutorenewFailed,
-                    headline,
-                    id,
-                );
-            });
-        };
+            crate::news_func::add_vehicle_advice_news_item(
+                AdviceType::AutorenewFailed,
+                headline,
+                id,
+            );
+        });
     };
     // SAFETY: The caller's serialized access; `visit` holds no map borrow.
     unsafe { for_each_pending(visit) };

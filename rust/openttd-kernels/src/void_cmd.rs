@@ -7,9 +7,8 @@
 
 //! Handling of void tiles (`void_cmd.cpp`): drawing and describing them, and the clear and terraform procs,
 //! which the landscape dispatch calls.
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_type::Owner;
-use crate::services::Cost;
 use crate::settings_type::settings_game;
 use crate::slope_func::slope_to_sprite_offset;
 use crate::slope_type::Slope;
@@ -32,13 +31,13 @@ pub(crate) fn draw_tile_void(ti: &TileInfo) {
 }
 
 /// `ClearTile_Void`.
-pub(crate) fn clear_tile_void(cost: Cost<'_>, _: TileIndex, _: DoCommandFlags) {
+pub(crate) fn clear_tile_void(cost: &mut CommandCost, _: TileIndex, _: DoCommandFlags) {
     cost.error(STR_ERROR_OFF_EDGE_OF_MAP);
 }
 
 /// `TerraformTile_Void`.
 pub(crate) fn terraform_tile_void(
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     _: TileIndex,
     _: DoCommandFlags,
     _: i32,

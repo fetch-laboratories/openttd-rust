@@ -10,8 +10,7 @@
 //! `_tile_type_procs[GetTileType(tile)]` stands for.
 //!
 //! Entry contract: the game-state mutex is held; the tables a [`LandscapeServices`] names
-//! are live for the call; each cost slot is a live native `CommandCost`, exclusively this
-//! call's; and a company's finances pointer is live until the command returns. The clear
+//! are live for the call; and a company's finances pointer is live until the command returns. The clear
 //! and terraform limits are read and written by field-sized loads and stores through that
 //! pointer, with no reference formed, since the nested clear commands write the same
 //! fields.
@@ -19,7 +18,7 @@ use crate::bitmath_func::gb;
 use crate::command::PostedCommand;
 use crate::command::with_cost;
 use crate::command::with_costs;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::CompanyID;
@@ -30,7 +29,7 @@ use crate::endian_buffer::command_args;
 use crate::map_func::{self, Map};
 use crate::map_type::LevelMode;
 use crate::openttd::GameMode;
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
@@ -50,32 +49,27 @@ use crate::water_map::WaterClass;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::{addr_of, addr_of_mut};
 
-/// The tables the landscape commands reach.
-#[repr(C)]
-pub struct LandscapeServices {
-    /// The command lifecycle and command-check services.
-    pub commands: *const CommandServices,
-    /// The native `CommandCost` operations.
-    pub costs: *const CommandCostServices,
-    /// The shared service table.
-    pub shared: *const Services,
-    /// The tables of the tile type procs the two dispatches call.
-    pub tile_procs: *const TileServices,
-}
-#[cfg(test)]
-pub(crate) mod fixture;
 crate::abi::service_table! {
     fn abi_service_table;
+    /// The tables the landscape commands reach.
+    "OpenTTDLandscapeCommandServices" ["landscape_command"] => pub struct LandscapeServices {
+        /// The command lifecycle and command-check services.
+        pub commands: *const CommandServices,
+        /// The shared service table.
+        pub shared: *const Services,
+        /// The tables of the tile type procs the two dispatches call.
+        pub tile_procs: *const TileServices,
+    }
     /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
     "OpenTTDLandscapeTileServices" ["landscape_tile"] => pub struct TileServices {
-        /// The industry tiles' policy services.
-        pub industry_policy: *const crate::industry::TilePolicyServices,
         /// The tile owners' tables.
         pub owners: *const crate::tile_owner::Services,
         /// The trees' tables.
         pub trees: *const crate::trees::TreeServices,
     }
 }
+#[cfg(test)]
+pub(crate) mod fixture;
 
 /// The arguments of `CmdClearArea`.
 #[derive(Clone, Copy, Debug)]
@@ -91,9 +85,9 @@ pub struct CmdClearArea {
 command_args!(CMD_CLEAR_AREA: CmdClearArea { tile, start_tile, diagonal } -> (i64,));
 
 impl PostedCommand for CmdClearArea {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
-        (with_costs(out.1, |[last_error, ret]| {
+        (with_costs(|[last_error, ret]| {
             w.cmd_clear_area(out, last_error, ret, flags, self)
         }),)
     }
@@ -113,7 +107,7 @@ pub struct CmdTerraformLand {
 command_args!(CMD_TERRAFORM_LAND: CmdTerraformLand { tile, slope, dir_up } -> (i64, TileIndex));
 
 impl PostedCommand for CmdTerraformLand {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
         (0, w.cmd_terraform_land(out, flags, self))
     }
@@ -135,11 +129,9 @@ pub struct CmdLevelLand {
 command_args!(CMD_LEVEL_LAND: CmdLevelLand { tile, start_tile, diagonal, lm } -> (i64, TileIndex));
 
 impl PostedCommand for CmdLevelLand {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
-        with_costs(out.1, |[last_error, ret]| {
-            w.cmd_level_land(out, last_error, ret, flags, self)
-        })
+        with_costs(|[last_error, ret]| w.cmd_level_land(out, last_error, ret, flags, self))
     }
 }
 
@@ -153,7 +145,7 @@ pub struct CmdLandscapeClear {
 command_args!(CMD_LANDSCAPE_CLEAR: CmdLandscapeClear { tile });
 
 impl PostedCommand for CmdLandscapeClear {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
         w.cmd_landscape_clear(out, flags, self.tile);
     }
@@ -223,14 +215,10 @@ fn terraform_add_dirty_tile_around(map: Map, ts: &mut TerraformerState, tile: Ti
 /// @param tile Tile.
 /// @param height Aimed height.
 /// @return Error code or cost.
-#[allow(
-    unsafe_code,
-    reason = "the module's entry contract: the native scratch results"
-)]
 fn terraform_tile_height(
     w: &World<'_>,
     ts: &mut TerraformerState,
-    total_cost: Cost<'_>,
+    total_cost: &mut CommandCost,
     tile: TileIndex,
     height: i32,
 ) -> TileIndex {
@@ -307,19 +295,15 @@ fn terraform_tile_height(
             crate::witness::hit(crate::witness::LANDSCAPE_CMD_RECURSIVE);
             /* Terraform the neighboured corner. The resulting height difference should be 1. */
             height_diff += if height_diff < 0 { 1 } else { -1 };
-            // SAFETY: The scratch result never escapes the call.
-            let failed = unsafe {
-                with_cost(w.c, |cost| {
-                    let err_tile =
-                        terraform_tile_height(w, ts, cost, neighbour_tile, r + height_diff);
-                    if cost.failed() {
-                        total_cost.take(cost);
-                        return Some(err_tile);
-                    }
-                    total_cost.add_cost(cost.get_cost());
-                    None
-                })
-            };
+            let failed = with_cost(|cost| {
+                let err_tile = terraform_tile_height(w, ts, cost, neighbour_tile, r + height_diff);
+                if cost.failed() {
+                    total_cost.take(cost);
+                    return Some(err_tile);
+                }
+                total_cost.add_cost(cost.get_cost());
+                None
+            });
             if let Some(err_tile) = failed {
                 return err_tile;
             }
@@ -333,7 +317,6 @@ fn terraform_tile_height(
 struct World<'a> {
     a: &'a LandscapeServices,
     s: &'a Services,
-    c: &'a CommandCostServices,
     cmd: &'a CommandServices,
     map: map_func::World<'a>,
 }
@@ -349,17 +332,13 @@ impl<'a> World<'a> {
     #[allow(unsafe_code, reason = "the module's entry contract")]
     unsafe fn new(a: &'a LandscapeServices) -> Self {
         // SAFETY: The module's entry contract.
-        let (s, c, cmd) = unsafe { (&*a.shared, &*a.costs, &*a.commands) };
+        let (s, cmd) = unsafe { (&*a.shared, &*a.commands) };
         Self {
             a,
             s,
-            c,
             cmd,
             map: map_func::World::new(s),
         }
-    }
-    fn cost(&self, out: *mut CommandCost) -> Cost<'_> {
-        Cost(out, self.c)
     }
     /// `coa != nullptr && coa->first_tile != t` over `FindClearedObject(t)`: whether the
     /// tile belongs to an object which was already cleared via another tile.
@@ -371,21 +350,21 @@ impl<'a> World<'a> {
     /// `_tile_type_procs[GetTileType(tile)]->clear_tile_proc(tile, flags)`, into `cost`.
     /// Each arm opens the scratch results its proc takes.
     #[allow(unsafe_code, reason = "the module's entry contract")]
-    fn clear_tile_proc(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
-        // SAFETY: The module's entry contract; the scratch results never escape the call.
+    fn clear_tile_proc(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
+        // SAFETY: The module's entry contract.
         unsafe {
             let procs = &*self.a.tile_procs;
             let owners = &*procs.owners;
             match self.map.kind(tile) {
                 TileType::MP_CLEAR => crate::ground::clear_tile_clear(cost, tile, flags, self.s),
-                TileType::MP_RAILWAY => with_cost(self.c, |ret| {
-                    crate::rail_cmd::clear_tile_track(owners.rail, cost.0, ret.0, tile, flags);
+                TileType::MP_RAILWAY => with_cost(|ret| {
+                    crate::rail_cmd::clear_tile_track(owners.rail, cost, ret, tile, flags);
                 }),
-                TileType::MP_ROAD => with_cost(self.c, |ret| {
+                TileType::MP_ROAD => with_cost(|ret| {
                     crate::road_cmd::clear_tile_road(
                         &*(self.s.road_commands)(),
-                        cost.0,
-                        ret.0,
+                        cost,
+                        ret,
                         tile,
                         flags,
                     );
@@ -393,7 +372,7 @@ impl<'a> World<'a> {
                 TileType::MP_HOUSE => crate::town::house::clear_tile_town(
                     (*owners.objects).towns,
                     self.s,
-                    cost.0,
+                    cost,
                     tile,
                     flags,
                 ),
@@ -402,44 +381,39 @@ impl<'a> World<'a> {
                     tile,
                     flags,
                 )),
-                TileType::MP_STATION => with_cost(self.c, |ret| {
-                    with_cost(self.c, |error| {
+                TileType::MP_STATION => with_cost(|ret| {
+                    with_cost(|error| {
                         crate::station_cmd::clear_tile_station(
                             owners.station,
-                            cost.0,
-                            ret.0,
-                            error.0,
+                            cost,
+                            ret,
+                            error,
                             tile,
                             flags,
                         );
                     });
                 }),
                 TileType::MP_WATER => {
-                    crate::water_cmd::clear_tile_water(&*owners.water, cost.0, tile, flags);
+                    crate::water_cmd::clear_tile_water(&*owners.water, cost, tile, flags);
                 }
                 TileType::MP_VOID => crate::void_cmd::clear_tile_void(cost, tile, flags),
-                TileType::MP_INDUSTRY => crate::industry::clear_tile_industry(
-                    cost.0.cast(),
-                    tile,
-                    flags,
-                    owners.industry,
-                    procs.industry_policy,
-                    self.c,
-                ),
-                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
+                TileType::MP_INDUSTRY => {
+                    crate::industry::clear_tile_industry(cost, tile, flags, &*owners.industry);
+                }
+                TileType::MP_TUNNELBRIDGE => with_cost(|ret| {
                     crate::tunnelbridge_cmd::clear_tile_tunnel_bridge(
                         &*owners.tunnel_bridge,
-                        cost.0,
-                        ret.0,
+                        cost,
+                        ret,
                         tile,
                         flags,
                     );
                 }),
-                TileType::MP_OBJECT => with_cost(self.c, |ret| {
+                TileType::MP_OBJECT => with_cost(|ret| {
                     crate::objects::clear_tile_object_entry(
                         &*owners.objects,
-                        cost.0,
-                        ret.0,
+                        cost,
+                        ret,
                         tile,
                         flags,
                     );
@@ -456,13 +430,13 @@ impl<'a> World<'a> {
     #[allow(unsafe_code, reason = "the module's entry contract")]
     fn terraform_tile_proc(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         z_new: i32,
         tileh_new: Slope,
     ) {
-        // SAFETY: The module's entry contract; the scratch results never escape the call.
+        // SAFETY: The module's entry contract.
         unsafe {
             let procs = &*self.a.tile_procs;
             let owners = &*procs.owners;
@@ -473,17 +447,17 @@ impl<'a> World<'a> {
                 }
                 TileType::MP_RAILWAY => crate::rail_cmd::terraform_tile_track(
                     owners.rail,
-                    cost.0,
+                    cost,
                     tile,
                     flags,
                     z_new,
                     tileh_new,
                 ),
-                TileType::MP_ROAD => with_cost(self.c, |ret| {
+                TileType::MP_ROAD => with_cost(|ret| {
                     crate::road_cmd::terraform_tile_road(
                         &*(self.s.road_commands)(),
-                        cost.0,
-                        ret.0,
+                        cost,
+                        ret,
                         tile,
                         flags,
                         z_new,
@@ -493,7 +467,7 @@ impl<'a> World<'a> {
                 TileType::MP_HOUSE => crate::town::house::terraform_tile_town(
                     (*owners.objects).towns,
                     self.s,
-                    cost.0,
+                    cost,
                     tile,
                     flags,
                     z_new,
@@ -501,20 +475,20 @@ impl<'a> World<'a> {
                 ),
                 TileType::MP_STATION => crate::station_cmd::terraform_tile_station(
                     owners.station,
-                    cost.0,
+                    cost,
                     tile,
                     flags,
                     z_new,
                     tileh_new,
                 ),
                 TileType::MP_WATER => {
-                    crate::water_cmd::terraform_tile_water(&*owners.water, cost.0, tile, flags);
+                    crate::water_cmd::terraform_tile_water(&*owners.water, cost, tile, flags);
                 }
                 TileType::MP_VOID => {
                     crate::void_cmd::terraform_tile_void(cost, tile, flags, z_new, tileh_new);
                 }
                 TileType::MP_INDUSTRY => crate::industry::terraform_tile_industry(
-                    cost.0.cast(),
+                    cost,
                     tile,
                     flags,
                     z_new,
@@ -522,15 +496,14 @@ impl<'a> World<'a> {
                     &crate::industry::TerraformServices {
                         shared: self.s,
                         tiles: &*owners.industry,
-                        policy: &*procs.industry_policy,
-                        costs: self.c,
+                        command: self.cmd,
                     },
                 ),
-                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |res| {
+                TileType::MP_TUNNELBRIDGE => with_cost(|res| {
                     crate::tunnelbridge_cmd::terraform_tile_tunnel_bridge(
                         &*owners.tunnel_bridge,
-                        cost.0,
-                        res.0,
+                        cost,
+                        res,
                         tile,
                         flags,
                         z_new,
@@ -539,7 +512,7 @@ impl<'a> World<'a> {
                 }),
                 TileType::MP_OBJECT => crate::objects::terraform_tile_object_entry(
                     &*owners.objects,
-                    cost.0,
+                    cost,
                     tile,
                     flags,
                     z_new,
@@ -553,8 +526,8 @@ impl<'a> World<'a> {
     }
 
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`.
-    fn do_landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-        crate::command::command_do(self.cmd, out, tile, flags, |f| {
+    fn do_landscape_clear(&self, out: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
+        crate::command::command_do(self.cmd, out, tile, flags, |out, f| {
             self.cmd_landscape_clear(out, f, tile);
         });
     }
@@ -563,7 +536,7 @@ impl<'a> World<'a> {
     /// tile. A rejected tile returns the default-constructed `TileIndex`, 0.
     fn do_terraform_land(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         tile: TileIndex,
         slope: Slope,
@@ -574,7 +547,7 @@ impl<'a> World<'a> {
             out,
             tile,
             flags,
-            |f| {
+            |out, f| {
                 self.cmd_terraform_land(
                     out,
                     f,
@@ -598,7 +571,7 @@ impl<'a> World<'a> {
         reason = "CmdLandscapeClear's (int)GB(c->clear_limit, 16, 16)"
     )]
     #[allow(unsafe_code, reason = "the module's entry contract")]
-    fn cmd_landscape_clear(&self, cost: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
+    fn cmd_landscape_clear(&self, cost: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         let mut do_clear = false;
@@ -655,13 +628,10 @@ impl<'a> World<'a> {
                 return;
             }
         } else {
-            // SAFETY: The scratch result never escapes the call.
-            unsafe {
-                with_cost(self.c, |ret| {
-                    self.clear_tile_proc(ret, tile, flags);
-                    cost.add_cost_from(ret);
-                });
-            }
+            with_cost(|ret| {
+                self.clear_tile_proc(ret, tile, flags);
+                cost.add_cost_from(ret);
+            });
         }
 
         if flags.test(DoCommandFlag::Execute) {
@@ -708,9 +678,9 @@ impl<'a> World<'a> {
     #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_clear_area(
         &self,
-        cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         mut flags: DoCommandFlags,
         args: &CmdClearArea,
     ) -> i64 {
@@ -776,8 +746,7 @@ impl<'a> World<'a> {
                 if ret.get_cost() > 0 && money < 0 {
                     return ret.get_cost();
                 }
-                // SAFETY: The discarded result never escapes the call.
-                unsafe { with_cost(self.c, |done| self.do_landscape_clear(done, flags, t)) };
+                with_cost(|done| self.do_landscape_clear(done, flags, t));
 
                 /* draw explosion animation...
                  * Disable explosions when game is paused. Looks silly and blocks the view. */
@@ -833,7 +802,7 @@ impl<'a> World<'a> {
     #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_terraform_land(
         &self,
-        total_cost: Cost<'_>,
+        total_cost: &mut CommandCost,
         flags: DoCommandFlags,
         args: &CmdTerraformLand,
     ) -> TileIndex {
@@ -852,27 +821,24 @@ impl<'a> World<'a> {
         // The four corner blocks differ only in their offset and guard: each terraforms
         // corner tile `t` to `TileHeight(t) + direction` and returns its error tile on
         // failure.
-        let terraform_corner = |ts: &mut TerraformerState, t: TileIndex| -> Option<TileIndex> {
-            // SAFETY: The scratch result never escapes the call.
-            unsafe {
-                with_cost(self.c, |cost| {
-                    let err_tile = terraform_tile_height(
-                        self,
-                        ts,
-                        cost,
-                        t,
-                        tile_height_in(&self.map, t)
-                            .wrapping_add_signed(direction)
-                            .cast_signed(),
-                    );
-                    if cost.failed() {
-                        total_cost.take(cost);
-                        return Some(err_tile);
-                    }
-                    total_cost.add_cost(cost.get_cost());
-                    None
-                })
-            }
+        let mut terraform_corner = |ts: &mut TerraformerState, t: TileIndex| -> Option<TileIndex> {
+            with_cost(|cost| {
+                let err_tile = terraform_tile_height(
+                    self,
+                    ts,
+                    cost,
+                    t,
+                    tile_height_in(&self.map, t)
+                        .wrapping_add_signed(direction)
+                        .cast_signed(),
+                );
+                if cost.failed() {
+                    total_cost.take(cost);
+                    return Some(err_tile);
+                }
+                total_cost.add_cost(cost.get_cost());
+                None
+            })
         };
 
         if (slope & Slope::SLOPE_W).to_underlying() != 0
@@ -1001,27 +967,24 @@ impl<'a> World<'a> {
                     tile_flags = tile_flags.reset(DoCommandFlag::Execute);
                     tile_flags = tile_flags.set(DoCommandFlag::NoModifyTownRating);
                 }
-                // SAFETY: The scratch result never escapes the call.
-                let failed = unsafe {
-                    with_cost(self.c, |cost| {
-                        if indirectly_cleared {
-                            crate::witness::hit(crate::witness::LANDSCAPE_CMD_INDIRECT);
-                            self.do_landscape_clear(cost, tile_flags, t);
-                        } else {
-                            self.terraform_tile_proc(cost, t, tile_flags, z_min, tileh);
-                        }
-                        // old_generating_world.Restore();
-                        crate::genworld::set_generating(old_generating_world);
-                        if cost.failed() {
-                            total_cost.take(cost);
-                            return true;
-                        }
-                        if pass == 1 {
-                            total_cost.add_cost(cost.get_cost());
-                        }
-                        false
-                    })
-                };
+                let failed = with_cost(|cost| {
+                    if indirectly_cleared {
+                        crate::witness::hit(crate::witness::LANDSCAPE_CMD_INDIRECT);
+                        self.do_landscape_clear(cost, tile_flags, t);
+                    } else {
+                        self.terraform_tile_proc(cost, t, tile_flags, z_min, tileh);
+                    }
+                    // old_generating_world.Restore();
+                    crate::genworld::set_generating(old_generating_world);
+                    if cost.failed() {
+                        total_cost.take(cost);
+                        return true;
+                    }
+                    if pass == 1 {
+                        total_cost.add_cost(cost.get_cost());
+                    }
+                    false
+                });
                 if failed {
                     return t;
                 }
@@ -1087,9 +1050,9 @@ impl<'a> World<'a> {
     #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_level_land(
         &self,
-        cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: &CmdLevelLand,
     ) -> (i64, TileIndex) {
@@ -1182,12 +1145,9 @@ impl<'a> World<'a> {
                     if money < 0 {
                         return (ret.get_cost(), error_tile);
                     }
-                    // SAFETY: The discarded result never escapes the call.
-                    unsafe {
-                        with_cost(self.c, |done| {
-                            self.do_terraform_land(done, flags, t, Slope::SLOPE_N, curh <= h);
-                        });
-                    }
+                    with_cost(|done| {
+                        self.do_terraform_land(done, flags, t, Slope::SLOPE_N, curh <= h);
+                    });
                 } else {
                     /* When we're at the terraform limit we better bail (unneeded) testing as well.
                      * This will probably cause the terraforming cost to be underestimated, but only
@@ -1223,33 +1183,26 @@ impl<'a> World<'a> {
 /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` for every Rust owner.
 #[allow(
     unsafe_code,
-    reason = "the module's entry contract: the getter's process-lifetime table and the caller's cost slot"
+    reason = "the module's entry contract: the getter's process-lifetime table"
 )]
 pub(crate) fn clear_command(
     commands: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     // SAFETY: The getter lends the immutable process-lifetime tables; the calling command
-    // owns its native result and the serialized map for this invocation.
+    // owns the serialized map for this invocation.
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
-    world.do_landscape_clear(world.cost(out), flags, tile);
+    world.do_landscape_clear(out, flags, tile);
 }
 
 /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` whose result the caller discards.
-#[expect(
-    unsafe_code,
-    reason = "a native cost on this stack frame for the nested command"
-)]
 pub(crate) fn landscape_clear(tile: TileIndex, flags: DoCommandFlags) {
     let commands = crate::command_post::command();
-    // SAFETY: The cost lives for the nested command, which keeps no pointer to it.
-    unsafe {
-        with_cost(commands.cost, |cost| {
-            clear_command(commands, cost.0, tile, flags);
-        });
-    }
+    with_cost(|cost| {
+        clear_command(commands, cost, tile, flags);
+    });
 }
 
 /// [`landscape_clear`] under `Backup<CompanyID> cur_company(_current_company, company)`.
@@ -1264,27 +1217,27 @@ pub(crate) fn landscape_clear_as(tile: TileIndex, company: CompanyID, flags: DoC
 /// returning the command's error tile.
 #[allow(
     unsafe_code,
-    reason = "the module's entry contract: the getter's process-lifetime table and the caller's cost slot"
+    reason = "the module's entry contract: the getter's process-lifetime table"
 )]
 pub(crate) fn terraform_command(
     commands: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     slope: Slope,
     dir_up: bool,
     flags: DoCommandFlags,
 ) -> TileIndex {
     // SAFETY: The getter lends the immutable process-lifetime tables; the calling command
-    // owns its native result and the serialized map for this invocation.
+    // owns the serialized map for this invocation.
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
-    world.do_terraform_land(world.cost(out), flags, tile, slope, dir_up)
+    world.do_terraform_land(out, flags, tile, slope, dir_up)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{LandscapeServices, TerraformerState, World};
+    use crate::command_type::CommandCost;
     use crate::map_func::fixture;
-    use crate::services::CommandCost;
     use crate::table::strings::STR_ERROR_ALREADY_AT_SEA_LEVEL;
     use crate::tile_type::TileIndex;
     use std::cell::RefCell;
@@ -1294,17 +1247,12 @@ mod tests {
     enum Call {
         /// A failed native assertion.
         FailedCheck,
-        /// `CommandCost(message)` written to the result.
-        Error(u32),
     }
     thread_local! {
         static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     }
     extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         CALLS.with_borrow_mut(|calls| calls.push(Call::FailedCheck));
-    }
-    extern "C" fn error(_: *mut CommandCost, message: u32) {
-        CALLS.with_borrow_mut(|calls| calls.push(Call::Error(message)));
     }
 
     /// `TerraformTileHeight` asserts `tile < Map::Size()` before its range checks of the
@@ -1320,47 +1268,22 @@ mod tests {
         fixture::install(6, 4096, 4096, true, |_, _| {});
         let mut shared = crate::services::fixture();
         shared.map = fixture::statics();
-        let costs = crate::services::CommandCostServices {
-            error,
-            ..crate::test_tables::COMMAND_COSTS
-        };
         let commands = crate::test_tables::COMMANDS;
         let landscape = LandscapeServices {
             shared: &raw const shared,
-            costs: &raw const costs,
             commands: &raw const commands,
             ..crate::test_tables::LANDSCAPE
         };
-        // SAFETY: The tables are this frame's; the cost slot is never dereferenced by the
-        // recording `error`.
+        // SAFETY: The tables are this frame's.
         let w = unsafe { World::new(&landscape) };
         let mut ts = TerraformerState::default();
-        let err_tile = super::terraform_tile_height(
-            &w,
-            &mut ts,
-            w.cost(std::ptr::null_mut()),
-            TileIndex::from_base(4096),
-            -1,
-        );
+        let mut out = CommandCost::new();
+        let err_tile =
+            super::terraform_tile_height(&w, &mut ts, &mut out, TileIndex::from_base(4096), -1);
 
         assert_eq!(err_tile, TileIndex::INVALID_TILE);
-        assert_eq!(
-            CALLS.take(),
-            [
-                Call::FailedCheck,
-                Call::Error(STR_ERROR_ALREADY_AT_SEA_LEVEL.base())
-            ]
-        );
+        assert_eq!(CALLS.take(), [Call::FailedCheck]);
+        assert_eq!(out.get_error_message(), STR_ERROR_ALREADY_AT_SEA_LEVEL);
         assert!(ts.dirty_tiles.is_empty() && ts.tile_to_new_height.is_empty());
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDLandscapeCommandServices" ["landscape"] => crate::landscape_cmd::LandscapeServices {
-        commands,
-        costs,
-        shared,
-        tile_procs,
-    };
 }

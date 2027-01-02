@@ -12,7 +12,7 @@ use crate::company_func::set_current_company;
 use crate::company_type::CompanyMask;
 use crate::fleet::GroupServices;
 use crate::fleet::tests::{
-    COSTS, SHARED_TABLE, World, execute, identity, renewals, run, set_renewals, table, vehicle,
+    SHARED_TABLE, World, execute, identity, renewals, run, set_renewals, table, vehicle,
 };
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::window_func::testing::{Effect, take};
@@ -145,7 +145,6 @@ fn services() -> Services {
     let commands: &'static crate::services::CommandServices =
         Box::leak(Box::new(crate::services::CommandServices {
             company: company_table,
-            cost: &COSTS,
             // SAFETY: The company table lives for the process.
             shared: unsafe { &*company_table() }.shared,
             ..crate::test_tables::COMMANDS

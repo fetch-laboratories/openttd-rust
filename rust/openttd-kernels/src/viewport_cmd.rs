@@ -8,12 +8,11 @@
 //! The viewport commands (`viewport_cmd.h`): `CmdScrollViewport` (`viewport.cpp`).
 
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
-use crate::services::Cost;
 use crate::tile_type::TileIndex;
 use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::reset_object_to_place;
@@ -33,7 +32,7 @@ pub(crate) struct CmdScrollViewport {
 command_args!(CMD_SCROLL_VIEWPORT: CmdScrollViewport { tile, target, r#ref });
 
 impl PostedCommand for CmdScrollViewport {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_scroll_viewport(flags, *self));
     }
 }
