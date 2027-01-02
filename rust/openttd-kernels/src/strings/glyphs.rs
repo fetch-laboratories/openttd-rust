@@ -283,13 +283,6 @@ pub fn get_param_max_value(mut max_value: u64, min_count: u32, size: FontSize) -
     get_param_max_digits(min_count.max(num_digits), size)
 }
 
-/// `GetParamMaxDigits`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_param_max_digits(count: u32, size: FontSize) -> u64 {
-    get_param_max_digits(count, size)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

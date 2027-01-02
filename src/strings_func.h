@@ -13,7 +13,6 @@
 #include "strings_type.h"
 #include "gfx_type.h"
 #include "vehicle_type.h"
-#include "rust/glyph_search_ffi.h"
 
 /**
  * Create a StringID
@@ -65,14 +64,6 @@ inline int64_t PackVelocity(uint speed, VehicleType type)
 	 * parameter, although only values from 0-3 are relevant. */
 	return speed | (static_cast<uint64_t>(type) << 56);
 }
-
-/**
- * Get some number that is suitable for string size computations.
- * @param count Number of digits which shall be displayable.
- * @param size  Font of the number
- * @returns Number to use for string size computations.
- */
-inline uint64_t GetParamMaxDigits(uint count, FontSize size = FS_NORMAL) { return openttd_rust_get_param_max_digits(count, size); }
 
 extern "C" TextDirection _current_text_dir; ///< Text direction of the currently selected language, which Rust owns.
 

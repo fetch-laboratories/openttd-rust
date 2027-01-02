@@ -196,15 +196,15 @@ fn run_bitmaps(rows_out: &mut Vec<(String, String)>, fs: FontSize, label: &str, 
 }
 
 fn record_debug_stage(debug_rows: &mut Vec<(String, String)>, stage: &str, root_prefix: &str) {
-    let raw = drain_debug(root_prefix);
+    let lines = drain_debug(root_prefix);
     // Every fallback search must skip slanted and no-slant ineligible copies.
-    for line in &raw {
+    for line in &lines {
         assert!(
             !line.contains("Copy-Slanted.ttf") && !line.contains("Copy-No-Slant.ttf"),
             "ineligible font probed in stage {stage}: {line}"
         );
     }
-    let canon = canonicalize_debug_stage(stage, &raw);
+    let canon = canonicalize_debug_stage(stage, &lines);
     debug_rows.push((
         stage.to_owned(),
         format!("{stage} {}", digest_lines(&canon)),

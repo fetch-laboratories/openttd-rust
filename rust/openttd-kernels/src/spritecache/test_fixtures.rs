@@ -1174,7 +1174,7 @@ fn build_grf_file(identifier: [u8; 4], sprites: Vec<GrfEntry>, container: u8) ->
                 body.push(0xFF);
                 body.extend_from_slice(&data);
             }
-            GrfEntry::Raw(raw) => body.extend_from_slice(&raw),
+            GrfEntry::Raw(bytes) => body.extend_from_slice(&bytes),
         }
     }
     push_len(&mut body, 0);
