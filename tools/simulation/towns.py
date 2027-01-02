@@ -704,6 +704,17 @@ def _live_remove_h477_script() -> str:
     )
 
 
+def _decode_active_grfids(chunks: dict) -> set[int]:
+    """Decode every active GRFID from a savegame's NGRF table chunk."""
+    grfids: set[int] = set()
+    for _, payload in chunks["NGRF"]["elements"]:
+        fields = decode_element(chunks["NGRF"], payload)
+        if fields is None:
+            raise RuntimeError("NGRF chunk has no table header after live H477 removal")
+        grfids.add(int(fields["ident.grfid"]))
+    return grfids
+
+
 def _verify_live_h477_removal(
     scenario: Scenario,
     job: core.Job,
@@ -760,11 +771,7 @@ def _verify_live_h477_removal(
         result["differences"].extend(live_diffs)
         raise RuntimeError("live in-game H477 removal save differs")
     reloaded_chunks = read_save(live_saves["reference"])
-    active_grfids = {
-        int(decode_element(reloaded_chunks["NGRF"], payload)["ident.grfid"])
-        for _, payload in reloaded_chunks["NGRF"]["elements"]
-    }
-    if H477_GRFID in active_grfids:
+    if H477_GRFID in _decode_active_grfids(reloaded_chunks):
         raise RuntimeError("live in-game NewGRF Apply did not remove H477 from NGRF")
     reloaded_hids = _decode_house_definition_hids(reloaded_chunks)
     if {k: v for k, v in reloaded_hids.items() if v[0] == H477_GRFID} != {
