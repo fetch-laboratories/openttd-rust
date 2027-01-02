@@ -140,6 +140,23 @@ fn read_refit_mask(
     Ok(())
 }
 
+/// `RailVehicleChangeInfo` prop `0x09` (`PROP_TRAIN_SPEED`): reads a word and maps the `0xFFFF`
+/// sentinel to `0`.
+fn decode_train_speed(buf: &mut ByteReader) -> Result<u16, OTTDByteReaderSignal> {
+    let speed = buf.read_word()?;
+    Ok(if speed == 0xFFFF { 0 } else { speed })
+}
+
+/// Vehicle Action 0 list-position property (`0x1A` train, `0x20` road, `0x1B` ship/aircraft):
+/// reads one extended-byte target local engine ID and enqueues the list-order change.
+fn read_list_position_change(
+    engine: EngineID,
+    buf: &mut ByteReader,
+) -> Result<(), OTTDByteReaderSignal> {
+    alter_vehicle_list_order(engine, buf.read_extended_byte()?);
+    Ok(())
+}
+
 /// The two callback mask properties: the byte of the mask that starts at `first_bit`.
 fn read_callback_mask_byte(
     ei: EngineInfoRef,
@@ -364,12 +381,7 @@ pub(crate) fn rail_vehicle_change_info(
 
             // 0x09 Speed (1 unit is 1 km-ish/h)
             p if p == i32::from(PropertyID::PROP_TRAIN_SPEED.to_underlying()) => {
-                let mut speed = buf.read_word()?;
-                if speed == 0xFFFF {
-                    speed = 0;
-                }
-
-                rvi.set_max_speed(speed);
+                rvi.set_max_speed(decode_train_speed(buf)?);
             }
 
             // 0x0B Power
@@ -518,7 +530,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // Alter purchase list sort order
-            0x1A => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
+            0x1A => read_list_position_change(e.index(), buf)?,
 
             // Powered wagons power bonus
             0x1B => rvi.set_pow_wag_power(buf.read_word()?),
@@ -794,7 +806,7 @@ pub(crate) fn road_vehicle_change_info(
             0x1F => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
-            0x20 => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
+            0x20 => read_list_position_change(e.index(), buf)?,
 
             // Visual effect
             0x21 => rvi.set_visual_effect(read_visual_effect(buf)?),
@@ -943,7 +955,7 @@ pub(crate) fn ship_vehicle_change_info(
             0x1A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
-            0x1B => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
+            0x1B => read_list_position_change(e.index(), buf)?,
 
             // Visual effect
             0x1C => svi.set_visual_effect(read_visual_effect(buf)?),
@@ -1109,7 +1121,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             0x1A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
-            0x1B => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
+            0x1B => read_list_position_change(e.index(), buf)?,
 
             // 0x1C Cargo aging period
             p if p == i32::from(PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD.to_underlying()) => {

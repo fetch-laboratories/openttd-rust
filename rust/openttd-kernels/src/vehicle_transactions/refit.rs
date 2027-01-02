@@ -206,6 +206,23 @@ struct RefitVehicleArgs {
     /// Refitting is done as automatic refitting outside a depot.
     auto_refit: bool,
 }
+/// `RefitVehicle`'s per-vehicle refittability gate (`src/vehicle_cmd.cpp:414`): whether an
+/// engine with `refit_mask` and `misc_flags` can be refitted to `cargo` under `automatic`.
+pub(crate) fn is_vehicle_refittable_to(
+    refit_mask: crate::cargo_type::CargoTypes,
+    misc_flags: crate::engine_type::EngineMiscFlags,
+    cargo: CargoType,
+    automatic: bool,
+) -> bool {
+    refit_mask.has_bit(cargo)
+        && (!automatic || misc_flags.test(crate::engine_type::EngineMiscFlag::AutoRefit))
+}
+
+/// `CmdRefitVehicle`'s cargo-type bounds check (`src/vehicle_cmd.cpp:551`).
+pub(crate) fn is_valid_refit_cargo(cargo: CargoType) -> bool {
+    cargo < CargoType::NUM_CARGO
+}
+
 /// `RefitVehicle`: refits a vehicle (chain). This is the vehicle-type
 /// independent part of the `CmdRefitXXX` functions. `num_vehicles` zero means
 /// the whole chain; `new_subtype` 0xFF means to try keeping the same subtype
@@ -269,11 +286,12 @@ unsafe fn refit_vehicle(
             }
             /* If the vehicle is not refittable, or does not allow automatic refitting,
              * count its capacity nevertheless if the cargo matches */
-            let refittable = e.info().refit_mask().has_bit(CargoType::from_base(cargo))
-                && (!automatic
-                    || e.info()
-                        .misc_flags()
-                        .test(crate::engine_type::EngineMiscFlag::AutoRefit));
+            let refittable = is_vehicle_refittable_to(
+                e.info().refit_mask(),
+                e.info().misc_flags(),
+                CargoType::from_base(cargo),
+                automatic,
+            );
             if !refittable && v.cargo_type().base() != cargo {
                 let amount = crate::engine_capabilities::determine_capacity(
                     s.capabilities,
@@ -527,7 +545,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         return Capacity::default();
     }
     /* Check cargo */
-    if new_cargo_type >= CargoType::NUM_CARGO {
+    if !is_valid_refit_cargo(new_cargo_type) {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return Capacity::default();
     }

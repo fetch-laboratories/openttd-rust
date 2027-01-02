@@ -444,3 +444,53 @@ fn life_length_wraps_as_the_originals_day_count() {
         }
     }
 }
+
+/// `Engine::GetGRFID`: returns 0 when `grf_prop.grffile` is null, otherwise returns the live
+/// Action 3 `GRFFile`'s `grfid` (winning over any distinct `grf_prop.grfid`). `&TEST_TABLE`
+/// supplies only the inert shared reference with zero service callbacks dispatched.
+#[test]
+fn get_grfid_reads_live_action3_file_or_zero() {
+    let mut file = crate::newgrf::GRFFile::new();
+    file.grfid = 0x613A_0003;
+    let mut record = Lifecycle::default();
+    record.bindings.grf_prop.grfid = 0x0000_0BAD;
+    record.bindings.grf_prop.grffile = std::ptr::null();
+    let e = EngineRef::of(&raw const record);
+    assert_eq!(get_grfid(&TEST_TABLE, e), 0);
+
+    record.bindings.grf_prop.grffile = (&raw const file).cast();
+    assert_eq!(get_grfid(&TEST_TABLE, e), 0x613A_0003);
+}
+
+/// `Engine::GetCost` hits `NOT_REACHED` (`src/engine.cpp:280`) for `VEH_INVALID` before
+/// consulting any service table callback.
+#[test]
+fn get_cost_reaches_not_reached_for_invalid_vehicle_type() {
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let mut record = Lifecycle::default();
+    record.r#type = VehicleType::VEH_INVALID;
+    let _ = get_cost(&TEST_TABLE, EngineRef::of(&raw const record));
+    unreachable!("NOT_REACHED ends the child");
+}
+
+/// `Engine::GetRunningCost` hits `NOT_REACHED` (`src/engine.cpp:317`) for `VEH_INVALID` before
+/// consulting any service table callback.
+#[test]
+fn get_running_cost_reaches_not_reached_for_invalid_vehicle_type() {
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let mut record = Lifecycle::default();
+    record.r#type = VehicleType::VEH_INVALID;
+    let _ = get_running_cost(&TEST_TABLE, EngineRef::of(&raw const record));
+    unreachable!("NOT_REACHED ends the child");
+}
+
+/// `Engine::GetRange` hits `NOT_REACHED` (`src/engine.cpp:452`) for `VEH_INVALID` before
+/// consulting any service table callback.
+#[test]
+fn get_range_reaches_not_reached_for_invalid_vehicle_type() {
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let mut record = Lifecycle::default();
+    record.r#type = VehicleType::VEH_INVALID;
+    let _ = get_range(&TEST_TABLE, EngineRef::of(&raw const record));
+    unreachable!("NOT_REACHED ends the child");
+}

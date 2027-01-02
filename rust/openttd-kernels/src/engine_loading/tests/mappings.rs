@@ -134,3 +134,31 @@ fn persistent_reset_leaves_the_object_mapping() {
     }
     clear_mapping();
 }
+
+/// `FinaliseEngineArray`'s invalid-engine check (`src/newgrf.cpp:854-861`): marks an engine with
+/// no `GRFFile` invalid unless its mapping is an unreplaced default slot.
+#[test]
+fn should_mark_invalid_engine_checks_missing_and_non_default_mappings() {
+    let row = |grfid, internal_id, substitute_id, engine| EngineIDMapping {
+        grfid,
+        internal_id,
+        r#type: VehicleType::VEH_TRAIN.to_underlying(),
+        substitute_id,
+        engine,
+    };
+    let table = [
+        row(INVALID_GRFID, 7, 7, 7),
+        row(INVALID_GRFID, 8, 9, 8),
+        row(0x4700_A005, 450, 116, 256),
+        row(0x4700_A005, 5, 5, 5),
+    ];
+    // Missing mapping -> invalid.
+    assert!(should_mark_invalid_engine(&table, EngineID::from_base(999)));
+    // Non-default internal_id != substitute_id -> invalid.
+    assert!(should_mark_invalid_engine(&table, EngineID::from_base(8)));
+    // Non-default grfid != INVALID_GRFID (even when internal_id == substitute_id) -> invalid.
+    assert!(should_mark_invalid_engine(&table, EngineID::from_base(256)));
+    assert!(should_mark_invalid_engine(&table, EngineID::from_base(5)));
+    // Unreplaced default base slot -> valid (not marked invalid).
+    assert!(!should_mark_invalid_engine(&table, EngineID::from_base(7)));
+}

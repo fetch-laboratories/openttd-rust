@@ -591,13 +591,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     e.set_reliability_final(crate::bitmath_func::gb(r, 16, 14) as u16 + RELIABILITY_FINAL);
 
     e.set_duration_phase_1(crate::bitmath_func::gb(r, 0, 5) as u16 + 7);
-    e.set_duration_phase_2(
-        0_i32.max(
-            (crate::bitmath_func::gb(r, 5, 4) as i32)
-                .wrapping_add(ei.base_life().base().wrapping_mul(12))
-                .wrapping_sub(96),
-        ) as u16,
-    );
+    e.set_duration_phase_2(phase_2_duration(r, ei.base_life()));
     e.set_duration_phase_3(crate::bitmath_func::gb(r, 9, 7) as u16 + 120);
 
     random_func::restore_random_seeds(&saved_seeds);
@@ -609,6 +603,22 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
         e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
         e.set_company_avail(CompanyMask::default());
     }
+}
+
+/// `std::max(0, (int)GB(r, 5, 4) + ei->base_life.base() * 12 - 96)` (`StartupOneEngine`,
+/// `src/engine.cpp:747`).
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "`StartupOneEngine` computes phase 2 duration in `int` and stores it to `uint16_t`"
+)]
+pub(crate) fn phase_2_duration(random: u32, base_life: CalendarYear) -> u16 {
+    0_i32.max(
+        (crate::bitmath_func::gb(random, 5, 4) as i32)
+            .wrapping_add(base_life.base().wrapping_mul(12))
+            .wrapping_sub(96),
+    ) as u16
 }
 
 /// `StartupEngines`: start/initialise all our engines using the bound engine table.

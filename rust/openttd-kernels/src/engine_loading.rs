@@ -1145,6 +1145,19 @@ fn set_used_liveries_bit(ls: LiveryScheme) {
     crate::newgrf::set_used_liveries(value);
 }
 
+/// `FinaliseEngineArray`'s invalid-engine predicate (`src/newgrf.cpp:854-861`): an engine with
+/// no `GRFFile` is marked `STR_NEWGRF_INVALID_ENGINE` if it has no mapping or its mapping is not
+/// a default base slot (`grfid == INVALID_GRFID && internal_id == substitute_id`).
+pub(crate) fn should_mark_invalid_engine(mappings: &[EngineIDMapping], id: EngineID) -> bool {
+    let found = mappings
+        .iter()
+        .find(|m| EngineID::from_base(m.engine) == id)
+        .copied();
+    found.is_none_or(|found| {
+        found.grfid != INVALID_GRFID || found.internal_id != u16::from(found.substitute_id)
+    })
+}
+
 /// `FinaliseEngineArray`: check for invalid engines.
 #[allow(
     unsafe_code,
@@ -1154,17 +1167,10 @@ fn set_used_liveries_bit(ls: LiveryScheme) {
 pub(crate) fn finalise_engine_array(s: &Services) {
     let shared = s.shared();
     for e in iterate(s.capabilities) {
-        if e.get_grf(shared).is_none() {
-            let id = e.index();
-            let found = mappings(e.r#type())
-                .iter()
-                .find(|m| EngineID::from_base(m.engine) == id)
-                .copied();
-            if found.is_none_or(|found| {
-                found.grfid != INVALID_GRFID || found.internal_id != u16::from(found.substitute_id)
-            }) {
-                e.info().set_string_id(STR_NEWGRF_INVALID_ENGINE);
-            }
+        if e.get_grf(shared).is_none()
+            && should_mark_invalid_engine(mappings(e.r#type()), e.index())
+        {
+            e.info().set_string_id(STR_NEWGRF_INVALID_ENGINE);
         }
 
         // Do final mapping on variant engine ID.
@@ -1347,6 +1353,16 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
     // Add the list order change to a queue
     // SAFETY: The module's contract.
     unsafe { &mut *LIST_ORDER_CHANGES.get() }.push(ListOrderChange { engine, target });
+}
+
+#[cfg(test)]
+#[allow(unsafe_code, reason = "reads and clears the serialized loader's static in tests")]
+pub(crate) fn take_list_order_changes() -> Vec<(EngineID, u16)> {
+    // SAFETY: Tests run serialized (`--test-threads 1`).
+    unsafe { &mut *LIST_ORDER_CHANGES.get() }
+        .drain(..)
+        .map(|entry| (entry.engine, entry.target))
+        .collect()
 }
 
 /// `EnginePreSort`: comparator function to sort engines via scope-GRFID and local ID. Two

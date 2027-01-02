@@ -1132,4 +1132,168 @@ mod tests {
             ]
         );
     }
+
+    /// `InitRailTypes` and `InitRoadTypes` populate `_railtypes_hidden_mask`,
+    /// `_roadtypes_hidden_mask`, and `_sorted_{rail,road}types` ordered by `sorting_order` (with
+    /// all road types sorted ahead of all tram types).
+    #[test]
+    fn init_types_populates_hidden_masks_and_sorted_order() {
+        reset_types();
+        let r_low = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"R4LO")));
+        let r_hidden = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"R4HI")));
+        railtypes(r_low).set_sorting_order(1);
+        railtypes(r_hidden).set_sorting_order(250);
+        railtypes(r_hidden).set_flags(crate::rail::RailTypeFlags::from_element(
+            RailTypeFlag::Hidden,
+        ));
+        init_rail_types();
+        assert!(railtypes_hidden_mask().test(r_hidden));
+        assert!(!railtypes_hidden_mask().test(r_low));
+        let sorted_rails: Vec<RailType> = iterate_sorted_railtypes().collect();
+        assert_eq!(sorted_rails.first(), Some(&r_low));
+        assert_eq!(sorted_rails.last(), Some(&r_hidden));
+
+        let d_late = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"D4LA")),
+            RoadTramType::RTT_ROAD,
+        );
+        let d_hidden = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"D4HI")),
+            RoadTramType::RTT_ROAD,
+        );
+        let t_early = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"T4EA")),
+            RoadTramType::RTT_TRAM,
+        );
+        roadtypes(d_late).set_sorting_order(240);
+        roadtypes(d_hidden).set_sorting_order(1);
+        roadtypes(d_hidden).set_flags(RoadTypeFlags::from_element(RoadTypeFlag::Hidden));
+        roadtypes(t_early).set_sorting_order(0);
+        init_road_types();
+        assert!(roadtypes_hidden_mask().test(d_hidden));
+        assert!(!roadtypes_hidden_mask().test(d_late));
+        assert!(!roadtypes_hidden_mask().test(t_early));
+        let sorted_roads: Vec<RoadType> = iterate_sorted_roadtypes().collect();
+        let pos = |rt| sorted_roads.iter().position(|&item| item == rt).unwrap();
+        // Roads sort by `sorting_order`, and every road precedes every tram regardless of order.
+        assert!(pos(d_hidden) < pos(d_late));
+        assert!(pos(d_late) < pos(t_early));
+        assert!(pos(t_early) < pos(RoadType::ROADTYPE_TRAM));
+    }
+
+    /// Exhausting all 64 railtypes and 63 roadtypes saturates allocation cleanly, and
+    /// `ResetRailTypes` / `ResetRoadTypes` clear all exhausted custom types (`X000`/`Y000`).
+    #[test]
+    fn reset_types_clears_exhausted_custom_types() {
+        reset_types();
+        let mut x000 = RailTypeLabel::from_base(0);
+        for i in 0..64_u32 {
+            let bytes = format!("X{i:03}");
+            let label =
+                RailTypeLabel::from_base(u32::from_be_bytes(bytes.as_bytes().try_into().unwrap()));
+            if i == 0 {
+                x000 = label;
+            }
+            let _ = allocate_rail_type(label);
+        }
+        assert_eq!(
+            allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"FULL"))),
+            RailType::INVALID_RAILTYPE
+        );
+        assert_ne!(
+            get_rail_type_by_label(x000, false),
+            RailType::INVALID_RAILTYPE
+        );
+
+        let mut y000 = RoadTypeLabel::from_base(0);
+        for i in 0..63_u32 {
+            let bytes = format!("Y{i:03}");
+            let label =
+                RoadTypeLabel::from_base(u32::from_be_bytes(bytes.as_bytes().try_into().unwrap()));
+            if i == 0 {
+                y000 = label;
+            }
+            let _ = allocate_road_type(label, RoadTramType::RTT_ROAD);
+        }
+        assert_eq!(
+            allocate_road_type(
+                RoadTypeLabel::from_base(u32::from_be_bytes(*b"FULL")),
+                RoadTramType::RTT_ROAD,
+            ),
+            RoadType::INVALID_ROADTYPE
+        );
+        assert_ne!(
+            get_road_type_by_label(y000, false),
+            RoadType::INVALID_ROADTYPE
+        );
+
+        reset_rail_types();
+        reset_road_types();
+        assert_eq!(
+            get_rail_type_by_label(x000, false),
+            RailType::INVALID_RAILTYPE
+        );
+        assert_eq!(
+            get_road_type_by_label(y000, false),
+            RoadType::INVALID_ROADTYPE
+        );
+        assert_eq!(
+            get_rail_type_by_label(RailTypeLabel::RAILTYPE_LABEL_RAIL, false),
+            RailType::RAILTYPE_RAIL
+        );
+        assert_eq!(
+            get_road_type_by_label(RoadTypeLabel::ROADTYPE_LABEL_ROAD, false),
+            RoadType::ROADTYPE_ROAD
+        );
+    }
+
+    /// `GetRailTypeTranslation`, `GetRoadTypeTranslation`, and reverse lookups return the first
+    /// matching index on duplicate entries and reject road/tram subtype mismatches.
+    #[test]
+    #[expect(unsafe_code, reason = "a handle over the test's own stack GRFFile")]
+    fn translations_prefer_first_match_and_enforce_road_tram_subtype() {
+        reset_types();
+        let r_a = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"R4AA")));
+        let r_alt = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"A4AA")));
+        let d_a = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"D4AA")),
+            RoadTramType::RTT_ROAD,
+        );
+        let t_a = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"T4AA")),
+            RoadTramType::RTT_TRAM,
+        );
+
+        let mut file = crate::newgrf::GRFFile::new();
+        for label in [b"R4AA", b"R4AA", b"A4AA"] {
+            file.railtype_list
+                .push(RailTypeLabel::from_base(u32::from_be_bytes(*label)));
+        }
+        for label in [b"D4AA", b"D4AA", b"T4AA"] {
+            file.roadtype_list
+                .push(RoadTypeLabel::from_base(u32::from_be_bytes(*label)));
+        }
+        for label in [b"T4AA", b"D4AA"] {
+            file.tramtype_list
+                .push(RoadTypeLabel::from_base(u32::from_be_bytes(*label)));
+        }
+        // SAFETY: `file` is live for the test; `&test_tables::SHARED` is inert.
+        let handle = Some(unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) });
+
+        assert_eq!(get_reverse_rail_type_translation(r_a, handle), 0);
+        assert_eq!(get_reverse_road_type_translation(d_a, handle), 0);
+        assert_eq!(get_rail_type_translation(2, handle), r_alt);
+        assert_eq!(
+            get_road_type_translation(RoadTramType::RTT_ROAD, 2, handle),
+            RoadType::INVALID_ROADTYPE
+        );
+        assert_eq!(
+            get_road_type_translation(RoadTramType::RTT_TRAM, 1, handle),
+            RoadType::INVALID_ROADTYPE
+        );
+        assert_eq!(
+            get_road_type_translation(RoadTramType::RTT_TRAM, 0, handle),
+            t_a
+        );
+    }
 }

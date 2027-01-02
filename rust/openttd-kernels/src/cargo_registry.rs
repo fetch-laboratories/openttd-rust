@@ -746,6 +746,14 @@ crate::abi::layouts! {
     "OpenTTDCargoLabels" ["probe"] => Labels {data,size};
 }
 
+/// Test-only: read `_sorted_cargo_types[cargo]`.
+#[cfg(test)]
+fn sorted_cargo_type_order(cargo: CargoType) -> u8 {
+    global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize])
+        .at(usize::from(cargo.base()))
+        .load()
+}
+
 /// Test-only: a file at version 8 with no fallback whose cargo list is `labels`.
 #[cfg(test)]
 pub(crate) fn test_label_file(labels: &[u32]) -> crate::newgrf::GRFFile {
@@ -937,5 +945,366 @@ mod tests {
                 CargoLabel::CT_INVALID
             )
         );
+    }
+
+    /// `BuildCargoLabelMap` prefers the lowest slot on duplicate labels, promotes the next slot
+    /// (with `IsDefaultCargo` remaining true) when slot 0 is disabled, and ignores zero and
+    /// `CT_INVALID` labels (`src/cargotype.cpp`, retired `cargo-registry-console.inc:80-87`).
+    #[test]
+    fn build_cargo_label_map_prefers_first_slot_and_ignores_zero_and_invalid() {
+        use super::{build_cargo_label_map, get_cargo_type_by_label};
+
+        let _registry = TestCargoRegistry::new();
+        setup_cargo_for_climate(&crate::test_tables::SHARED, LandscapeType::Temperate);
+        let original = cargo_spec_get(CargoType::from_base(0)).load();
+
+        cargo_spec_get(CargoType::from_base(20)).assign(original);
+        build_cargo_label_map();
+        assert_eq!(
+            get_cargo_type_by_label(original.label),
+            CargoType::from_base(0)
+        );
+
+        cargo_spec_get(CargoType::from_base(0)).set_bitnum(INVALID_CARGO_BITNUM);
+        build_cargo_label_map();
+        assert_eq!(
+            get_cargo_type_by_label(original.label),
+            CargoType::from_base(20)
+        );
+        assert!(is_default_cargo(CargoType::from_base(20)));
+
+        cargo_spec_get(CargoType::from_base(21)).set_bitnum(20);
+        cargo_spec_get(CargoType::from_base(21)).set_label(CargoLabel::from_base(0));
+        cargo_spec_get(CargoType::from_base(22)).set_bitnum(21);
+        cargo_spec_get(CargoType::from_base(22)).set_label(CargoLabel::CT_INVALID);
+        build_cargo_label_map();
+        assert_eq!(
+            get_cargo_type_by_label(CargoLabel::from_base(0)),
+            CargoType::INVALID_CARGO
+        );
+        assert_eq!(
+            get_cargo_type_by_label(CargoLabel::CT_INVALID),
+            CargoType::INVALID_CARGO
+        );
+    }
+
+    /// `GetCargoTranslation` and `BuildCargoTranslationMap`: v6/v7/v8 `usebit` dispatch,
+    /// `uint8_t` index narrowing above 255 (`cargo_list[257]` -> `cargo_map[20] == 1` while
+    /// forward slot 1 is `INVALID_CARGO`), and duplicate labels in an explicit CTT
+    /// (`cargo-registry-console.inc:106-116`).
+    #[test]
+    #[expect(unsafe_code, reason = "a handle over the test's own stack GRFFile")]
+    fn cargo_translation_and_inverse_map_match_versions_and_narrowing() {
+        use super::{build_cargo_label_map, build_cargo_translation_map, get_cargo_translation};
+        use crate::industrytype::NativeVec;
+        use crate::newgrf::{GRFFile, GRFFileRef};
+
+        let _registry = TestCargoRegistry::new();
+        setup_cargo_for_climate(&crate::test_tables::SHARED, LandscapeType::Temperate);
+        let original = cargo_spec_get(CargoType::from_base(0)).load();
+        cargo_spec_get(CargoType::from_base(20)).assign(original);
+        cargo_spec_get(CargoType::from_base(0)).set_bitnum(INVALID_CARGO_BITNUM);
+        build_cargo_label_map();
+
+        let mut file = GRFFile::new();
+        let mut wide = vec![CargoLabel::CT_INVALID; 300];
+        wide[257] = original.label;
+        wide[258] = original.label;
+        file.cargo_list = NativeVec::from_vec(wide);
+        file.cargo_list_is_fallback = false;
+        file.grf_version = 8;
+        // SAFETY: `file` is live for the test; `&test_tables::SHARED` is inert.
+        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
+        build_cargo_translation_map(handle);
+        assert_eq!(file.cargo_map[20], 1);
+        assert_eq!(
+            get_cargo_translation(1, handle, false),
+            CargoType::INVALID_CARGO
+        );
+
+        let mut dup = GRFFile::new();
+        dup.cargo_list = NativeVec::from_vec(vec![original.label, original.label]);
+        dup.cargo_list_is_fallback = false;
+        for version in [6_u8, 7, 8] {
+            dup.grf_version = version;
+            // SAFETY: `dup` is live for this iteration.
+            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const dup) };
+            build_cargo_translation_map(handle);
+            assert_eq!(dup.cargo_map[20], 0, "v{version}");
+            assert_eq!(
+                get_cargo_translation(1, handle, true),
+                CargoType::from_base(20),
+                "v{version}"
+            );
+            assert_eq!(
+                get_cargo_translation(1, handle, false),
+                CargoType::from_base(if version < 7 { 1 } else { 20 }),
+                "v{version}"
+            );
+        }
+    }
+
+    /// `CargoReserveInfo` (`newgrf_act0_cargo.rs`, props `0x17`/`0x08`): fallback `cargo_list`
+    /// installation and resize to 41, enable/disable/re-enable preserving `grffile`, and
+    /// truncated 5-byte `0x17` mutating slot 25 while leaving slot 26 untouched
+    /// (`cargo-registry-console.inc:88-105`).
+    #[test]
+    #[expect(unsafe_code, reason = "the test's own stack GRFFile and ByteReader")]
+    fn cargo_reserve_info_fallback_disable_reenable_truncation_and_resize() {
+        use super::{get_cargo_translation, get_cargo_type_by_label};
+        use crate::newgrf::{GRFFile, GRFFileRef};
+        use crate::newgrf_act0_cargo::cargo_reserve_info;
+        use crate::newgrf_bytereader::ByteReader;
+        use crate::newgrf_internal::ChangeInfoResult;
+
+        let _registry = TestCargoRegistry::new();
+        setup_cargo_for_climate(&crate::test_tables::SHARED, LandscapeType::Temperate);
+        let mut file = GRFFile::new();
+        file.grf_version = 8;
+
+        let reserve = |file: &mut GRFFile, first: u32, last: u32, prop: i32, bytes: &[u8]| {
+            // SAFETY: `file` and `bytes` outlive the call.
+            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const *file) };
+            let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+            let res = cargo_reserve_info(handle, first, last, prop, &mut buf);
+            (res, buf.remaining())
+        };
+
+        let test_label = CargoLabel::from_base(u32::from_be_bytes(*b"TEST"));
+        let (res, rem) = reserve(&mut file, 23, 24, 0x17, b"TEST");
+        assert_eq!((res.ok(), rem), (Some(ChangeInfoResult::CIR_SUCCESS), 0));
+        assert!(file.cargo_list_is_fallback && file.cargo_list.len() >= 24);
+        assert_eq!(file.cargo_list.as_slice()[23], test_label);
+
+        let (res, rem) = reserve(&mut file, 23, 24, 0x08, &[22]);
+        assert_eq!((res.ok(), rem), (Some(ChangeInfoResult::CIR_SUCCESS), 0));
+        assert_eq!(
+            get_cargo_type_by_label(test_label),
+            CargoType::from_base(23)
+        );
+        assert!(cargo_mask().has_bit(CargoType::from_base(23)));
+        for version in [6_u8, 7, 8] {
+            file.grf_version = version;
+            // SAFETY: `file` is live for this iteration.
+            let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
+            assert_eq!(
+                get_cargo_translation(23, handle, false),
+                CargoType::from_base(23)
+            );
+            assert_eq!(
+                get_cargo_translation(23, handle, true),
+                CargoType::from_base(23)
+            );
+        }
+
+        let (res, _) = reserve(&mut file, 23, 24, 0x08, &[INVALID_CARGO_BITNUM]);
+        assert_eq!(res.ok(), Some(ChangeInfoResult::CIR_SUCCESS));
+        assert!(!cargo_mask().has_bit(CargoType::from_base(23)));
+        assert_eq!(
+            get_cargo_type_by_label(test_label),
+            CargoType::INVALID_CARGO
+        );
+        assert_eq!(
+            cargo_spec_get(CargoType::from_base(23)).grffile(),
+            (&raw const file).cast()
+        );
+
+        let (res, _) = reserve(&mut file, 23, 24, 0x08, &[22]);
+        assert_eq!(res.ok(), Some(ChangeInfoResult::CIR_SUCCESS));
+        assert!(cargo_mask().has_bit(CargoType::from_base(23)));
+        // SAFETY: `file` is live.
+        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
+        assert_eq!(
+            get_cargo_translation(23, handle, false),
+            CargoType::from_base(23)
+        );
+
+        let part_label = CargoLabel::from_base(u32::from_be_bytes(*b"PART"));
+        let (res, _) = reserve(&mut file, 25, 27, 0x17, b"PART\0");
+        assert!(res.is_err());
+        assert_eq!(cargo_spec_get(CargoType::from_base(25)).label(), part_label);
+        assert_eq!(
+            cargo_spec_get(CargoType::from_base(26)).label(),
+            CargoLabel::from_base(0)
+        );
+        assert_eq!(file.cargo_list.as_slice()[25], part_label);
+
+        let wide_label = CargoLabel::from_base(u32::from_be_bytes(*b"WIDE"));
+        let (res, rem) = reserve(&mut file, 40, 41, 0x17, b"WIDE");
+        assert_eq!((res.ok(), rem), (Some(ChangeInfoResult::CIR_SUCCESS), 0));
+        assert_eq!(file.cargo_list.len(), 41);
+        assert_eq!(file.cargo_list.as_slice()[40], wide_label);
+    }
+
+    /// `FinaliseCargoArray` and `InitializeSortedCargoSpecs` publication (`cargo_registry.rs:558-607`,
+    /// retired `cargo-registry-console.inc:118-132`): verifies default `town_production_effect`
+    /// transitions, tie preservation, disabling slot 20 preserving `_sorted_cargo_types[20]`,
+    /// and the first `CargoClass::Special` cargo (slot 24, `TPE_MAIL`) being appended to
+    /// `town_production_cargoes[TPE_MAIL]` before breaking out of `_standard_cargo_mask` and
+    /// `_sorted_standard_cargo_specs`.
+    #[test]
+    fn initialize_sorted_cargo_specs_preserves_disabled_order_and_publishes_first_special_tpe() {
+        use super::{
+            build_cargo_label_map, initialize_sorted_cargo_specs, iterate_sorted_cargo_specs,
+            iterate_sorted_standard_cargo_specs, sorted_cargo_type_order, standard_cargo_mask,
+            town_production_cargoes,
+        };
+        use crate::cargotype::{CargoClass, CargoClasses};
+        use crate::newgrf_text::{AddGRFString, add_grf_string, clean_up_strings};
+        use crate::newgrf_text_type::GRFStringID;
+        use crate::table::strings::STR_UNDEFINED;
+
+        let _registry = TestCargoRegistry::new();
+        clean_up_strings();
+        let make_name = |id: u32, text: &[u8]| {
+            add_grf_string(&AddGRFString {
+                grfid: 0x4700_A001,
+                stringid: GRFStringID::from_base(id),
+                langid_to_add: 0x7F,
+                new_scheme: true,
+                allow_newlines: false,
+                text_to_add: text,
+                def_string: STR_UNDEFINED,
+            })
+        };
+        let pass_name = make_name(0xD000, b"Passengers");
+        let mail_name = make_name(0xD001, b"Mail");
+        let tie_name = make_name(0xD002, b"Crate");
+        let beta_name = make_name(0xD003, b"Beta");
+        let alpha_name = make_name(0xD004, b"alpha");
+
+        // Slot 0 invalid -> finalised with STR_NEWGRF_INVALID_CARGO; slots 20 (PASS), 2 (MAIL),
+        // 8/7 (case-insensitive name sort "alpha" < "Beta"), 5/6 (same name tie -> bitnum order),
+        // 24/26 (Special + TPE_MAIL), and 25 (non-PASS/MAIL INVALID_TPE -> TPE_NONE).
+        cargo_spec_get(CargoType::from_base(0)).assign(CargoSpec {
+            bitnum: INVALID_CARGO_BITNUM,
+            label: CargoLabel::CT_PASSENGERS,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(20)).assign(CargoSpec {
+            bitnum: 0,
+            label: CargoLabel::CT_PASSENGERS,
+            name: pass_name,
+            classes: CargoClasses::from_element(CargoClass::Passengers),
+            town_production_effect: TownProductionEffect::INVALID_TPE,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(2)).assign(CargoSpec {
+            bitnum: 2,
+            label: CargoLabel::CT_MAIL,
+            name: mail_name,
+            classes: CargoClasses::from_element(CargoClass::Mail),
+            town_production_effect: TownProductionEffect::INVALID_TPE,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(5)).assign(CargoSpec {
+            bitnum: 9,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"CRT9")),
+            name: tie_name,
+            town_production_effect: TownProductionEffect::TPE_NONE,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(6)).assign(CargoSpec {
+            bitnum: 4,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"CRT4")),
+            name: tie_name,
+            town_production_effect: TownProductionEffect::TPE_NONE,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(7)).assign(CargoSpec {
+            bitnum: 10,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"BETA")),
+            name: beta_name,
+            town_production_effect: TownProductionEffect::TPE_NONE,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(8)).assign(CargoSpec {
+            bitnum: 11,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"ALPH")),
+            name: alpha_name,
+            town_production_effect: TownProductionEffect::TPE_NONE,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(24)).assign(CargoSpec {
+            bitnum: 24,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"SPC1")),
+            name: make_name(0xD006, b"Special A"),
+            classes: CargoClasses::from_element(CargoClass::Special),
+            town_production_effect: TownProductionEffect::TPE_MAIL,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(26)).assign(CargoSpec {
+            bitnum: 26,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"SPC2")),
+            name: make_name(0xD007, b"Special B"),
+            classes: CargoClasses::from_element(CargoClass::Special),
+            town_production_effect: TownProductionEffect::TPE_MAIL,
+            ..CargoSpec::DEFAULT
+        });
+        cargo_spec_get(CargoType::from_base(25)).assign(CargoSpec {
+            bitnum: 25,
+            label: CargoLabel::from_base(u32::from_be_bytes(*b"PART")),
+            name: make_name(0xD005, b"Zeta"),
+            town_production_effect: TownProductionEffect::INVALID_TPE,
+            ..CargoSpec::DEFAULT
+        });
+        build_cargo_label_map();
+
+        finalise_cargo_array();
+        initialize_sorted_cargo_specs(&crate::test_tables::SHARED);
+        assert_eq!(
+            cargo_spec_get(CargoType::from_base(20)).town_production_effect(),
+            TownProductionEffect::TPE_PASSENGERS
+        );
+        assert_eq!(
+            cargo_spec_get(CargoType::from_base(2)).town_production_effect(),
+            TownProductionEffect::TPE_MAIL
+        );
+        assert_eq!(
+            cargo_spec_get(CargoType::from_base(0)).name(),
+            STR_NEWGRF_INVALID_CARGO
+        );
+        assert_eq!(
+            cargo_spec_get(CargoType::from_base(25)).town_production_effect(),
+            TownProductionEffect::TPE_NONE
+        );
+
+        // Class + case-insensitive name + bitnum tie order:
+        // Passengers (20), Mail (2), "alpha" (8) before "Beta" (7),
+        // "Crate" bitnum 4 (6) before bitnum 9 (5), "Zeta" (25), then Special (24, 26).
+        let sorted: Vec<u8> = iterate_sorted_cargo_specs()
+            .map(|cs| cs.index().base())
+            .collect();
+        assert_eq!(sorted, vec![20, 2, 8, 7, 6, 5, 25, 24, 26]);
+
+        // Slot 24 is the first Special: excluded from `_standard_cargo_mask` and
+        // `_sorted_standard_cargo_specs`, yet pushed onto `town_production_cargoes[TPE_MAIL]`
+        // before the loop breaks (so slot 26 is NOT pushed).
+        assert!(!standard_cargo_mask().has_bit(CargoType::from_base(24)));
+        assert!(!standard_cargo_mask().has_bit(CargoType::from_base(26)));
+        let standard: Vec<u8> = iterate_sorted_standard_cargo_specs()
+            .map(|cs| cs.index().base())
+            .collect();
+        assert_eq!(standard, vec![20, 2, 8, 7, 6, 5, 25]);
+        let mail_tpe: Vec<u8> = town_production_cargoes(TownProductionEffect::TPE_MAIL)
+            .iter()
+            .map(|cs| cs.index().base())
+            .collect();
+        assert_eq!(mail_tpe, vec![2, 24]);
+
+        // Disabling slot 20 preserves its prior `_sorted_cargo_types[20]` entry.
+        let old_order = sorted_cargo_type_order(CargoType::from_base(20));
+        cargo_spec_get(CargoType::from_base(20)).set_bitnum(INVALID_CARGO_BITNUM);
+        build_cargo_label_map();
+        initialize_sorted_cargo_specs(&crate::test_tables::SHARED);
+        assert_eq!(sorted_cargo_type_order(CargoType::from_base(20)), old_order);
+        assert_eq!(
+            town_production_cargoes(TownProductionEffect::TPE_MAIL)
+                .iter()
+                .last()
+                .map(|cs| cs.index()),
+            Some(CargoType::from_base(24))
+        );
+        clean_up_strings();
     }
 }
