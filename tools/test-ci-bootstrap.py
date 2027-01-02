@@ -127,6 +127,8 @@ class FakeGitHub:
     )
     # Fault hooks keyed by operation name.
     on_delete: Callable[[], None] | None = None
+    on_variable_list: Callable[[int], None] | None = None
+    on_set_hook: Callable[[int], None] | None = None
     on_set: list[Exception | None] = field(default_factory=list)
     verify_override: str | None = None
     verify_error: Exception | None = None
@@ -142,6 +144,7 @@ class FakeGitHub:
     invalidated: list[int] = field(default_factory=list)
     comments: list[str] = field(default_factory=list)
     label_calls: list[tuple[str, ...]] = field(default_factory=list)
+    _var_list_count: int = 0
     _list_count: int = 0
     _jobs_count: int = 0
     _set_count: int = 0
@@ -150,7 +153,10 @@ class FakeGitHub:
         return items.pop(0) if len(items) > 1 else items[0]
 
     def _variable_list(self) -> str:
+        self._var_list_count += 1
         self.events.append(f"variable-list:{self.on_demand}")
+        if self.on_variable_list is not None:
+            self.on_variable_list(self._var_list_count)
         if self._set_count > 0:
             if self.verify_error is not None:
                 raise self.verify_error
@@ -177,6 +183,8 @@ class FakeGitHub:
         if args[1] == "set":
             self.events.append("variable-set")
             self._set_count += 1
+            if self.on_set_hook is not None:
+                self.on_set_hook(self._set_count)
             if self.on_set:
                 fault = self.on_set.pop(0)
                 if fault is not None:
@@ -229,10 +237,14 @@ class FakeGitHub:
             return json.dumps([self.files])
         if "/jobs?" in path:
             self._jobs_count += 1
-            self.events.append(f"jobs-{self._jobs_count}")
+            self.events.append(f"jobs-{self._jobs_count}:{self.on_demand}")
             if self.on_plan_jobs is not None:
                 self.on_plan_jobs(self._jobs_count)
-            return json.dumps([{"jobs": self._next(self.job_states)}])
+            jobs = self._next(self.job_states)
+            if self._jobs_count == 1 and self.on_demand == "true":
+                # Mirror ci-request.yml's `vars.CI_ON_DEMAND != 'true'` gate on plan.
+                return json.dumps([{"jobs": [job_row(1, "plan", "skipped")]}])
+            return json.dumps([{"jobs": jobs}])
         raise AssertionError(f"Unexpected gh api call: {args}")
 
     def gh(self, *args: str) -> str:
@@ -291,10 +303,15 @@ class BootstrapTests(unittest.TestCase):
     def test_happy_path_no_other_prs_pushed_waits_for_full_run(self) -> None:
         fake = FakeGitHub(
             workflow_runs=[[], [bootstrap_run("queued", None)]],
+            run_states=[
+                bootstrap_run("in_progress", None),
+                bootstrap_run("in_progress", None),
+                bootstrap_run("completed", "success"),
+            ],
             job_states=[
                 [job_row(1, "plan", None)],
                 [job_row(1, "plan", "success")],
-                [job_row(1, "plan", "success"), job_row(2, "quick", "success")],
+                [job_row(1, "plan", "success"), job_row(2, "quick", None)],
             ],
         )
         with self.run_cli(fake) as (code, out, err, req):
@@ -311,13 +328,22 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn("none (no other open PR changed head or opened", comment)
             self.assertIn(ATTRIBUTION, comment)
             self.assertIn(f"full CI passed for {HEAD}", out)
-            # Ordering: snapshot before delete, restore+verify before post-snapshot/comment.
+            # Ordering: snapshot before delete, CI_ON_DEMAND stays unset through
+            # pending and successful plan observations, then verified restore
+            # precedes the post-window snapshot, audit comment, and full wait.
             idx = fake.events.index
             self.assertLess(idx("pr-list-1"), idx("variable-delete"))
             self.assertLess(idx("variable-delete"), idx("add-label"))
-            self.assertLess(idx("add-label"), idx("variable-set"))
-            self.assertLess(idx("variable-set"), idx("pr-list-2"))
+            self.assertLess(idx("add-label"), idx("jobs-1:None"))
+            self.assertLess(idx("jobs-1:None"), idx("jobs-2:None"))
+            self.assertLess(idx("jobs-2:None"), idx("variable-set"))
+            verify_idx = fake.events.index(
+                "variable-list:true", idx("variable-set") + 1
+            )
+            self.assertLess(idx("variable-set"), verify_idx)
+            self.assertLess(verify_idx, idx("pr-list-2"))
             self.assertLess(idx("pr-list-2"), idx("post-comment"))
+            self.assertLess(idx("post-comment"), idx("jobs-3:true"))
             # Request record persisted run_id and run_url.
             saved = json.loads(req.read_text())
             self.assertEqual(saved["run_id"], RUN_ID)
@@ -476,9 +502,20 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn("Warning: could not post bootstrap audit comment", err)
 
     def test_keyboard_interrupt_and_sigterm_restore_on_demand(self) -> None:
-        # KeyboardInterrupt inside wait_for_plan restores CI_ON_DEMAND=true.
+        window_push = [
+            [
+                {"number": PR, "headRefOid": HEAD},
+                {"number": 180, "headRefOid": OTHER_A},
+            ],
+            [
+                {"number": PR, "headRefOid": HEAD},
+                {"number": 180, "headRefOid": OTHER_A_NEW},
+            ],
+        ]
+        # KeyboardInterrupt inside wait_for_plan restores, invalidates and audits.
         fake_int = FakeGitHub(
-            on_plan_jobs=lambda _n: (_ for _ in ()).throw(KeyboardInterrupt())
+            open_snapshots=[list(s) for s in window_push],
+            on_plan_jobs=lambda _n: (_ for _ in ()).throw(KeyboardInterrupt()),
         )
         with tempfile.TemporaryDirectory() as tmp:
             req = Path(tmp) / "bootstrap.json"
@@ -494,16 +531,38 @@ class BootstrapTests(unittest.TestCase):
                 ci.main()
             self.assertEqual(fake_int.on_demand, "true")
             self.assertIn("variable-set", fake_int.events)
+            self.assertEqual(fake_int.invalidated, [180])
+            self.assertEqual(len(fake_int.comments), 1)
+            self.assertIn("KeyboardInterrupt", fake_int.comments[0])
 
-        # SIGTERM inside wait_for_plan unwinds through finally and restores handler.
+        # SIGTERM during wait_for_plan restores, invalidates, audits, and exits 143.
         previous_handler = signal.getsignal(signal.SIGTERM)
         fake_term = FakeGitHub(
-            on_plan_jobs=lambda _n: os.kill(os.getpid(), signal.SIGTERM)
+            open_snapshots=[list(s) for s in window_push],
+            on_plan_jobs=lambda _n: os.kill(os.getpid(), signal.SIGTERM),
         )
         with self.run_cli(fake_term) as (code, _out, err, _):
             self.assertEqual(code, 128 + signal.SIGTERM)
             self.assertEqual(fake_term.on_demand, "true")
             self.assertIn("variable-set", fake_term.events)
+            self.assertEqual(fake_term.invalidated, [180])
+            self.assertEqual(len(fake_term.comments), 1)
+            self.assertIn(f"signal {signal.SIGTERM}", fake_term.comments[0])
+            self.assertIn(f"signal {signal.SIGTERM}", err)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), previous_handler)
+
+        # SIGTERM arriving WHILE restore is in flight is deferred until verified
+        # restore completes, then invalidation and audit run before exiting 143.
+        fake_during_set = FakeGitHub(
+            open_snapshots=[list(s) for s in window_push],
+            on_set_hook=lambda _n: os.kill(os.getpid(), signal.SIGTERM),
+        )
+        with self.run_cli(fake_during_set) as (code, _out, err, _):
+            self.assertEqual(code, 128 + signal.SIGTERM)
+            self.assertEqual(fake_during_set.on_demand, "true")
+            self.assertIn("variable-set", fake_during_set.events)
+            self.assertEqual(fake_during_set.invalidated, [180])
+            self.assertEqual(len(fake_during_set.comments), 1)
             self.assertIn(f"signal {signal.SIGTERM}", err)
         self.assertEqual(signal.getsignal(signal.SIGTERM), previous_handler)
 
@@ -616,6 +675,48 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn("variable-set", fake_drop.events)
             self.assertEqual(fake_drop.on_demand, "true")
 
+        # Outage where BOTH delete AND the recovery variable read fail:
+        # attempt idempotent restore anyway; if restore succeeds, CI_ON_DEMAND is
+        # back to 'true'; if restore also fails, print emergency guidance.
+        fake_outage_ok = FakeGitHub()
+
+        def drop_and_fail_read() -> None:
+            fake_outage_ok.on_demand = None
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="unexpected EOF")
+
+        def fail_second_read(count: int) -> None:
+            if count == 2:
+                raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+
+        fake_outage_ok.on_delete = drop_and_fail_read
+        fake_outage_ok.on_variable_list = fail_second_read
+        with self.run_cli(fake_outage_ok) as (code, _out, err, _):
+            self.assertEqual(code, 1)
+            self.assertIn("unexpected EOF", err)
+            self.assertIn("variable-set", fake_outage_ok.events)
+            self.assertEqual(fake_outage_ok.on_demand, "true")
+
+        fake_outage_fail = FakeGitHub(
+            on_set=[subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")]
+            * ci.READ_ATTEMPTS
+        )
+
+        def drop_and_outage() -> None:
+            fake_outage_fail.on_demand = None
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="unexpected EOF")
+
+        def fail_after_first_read(count: int) -> None:
+            if count >= 2:
+                raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")
+
+        fake_outage_fail.on_delete = drop_and_outage
+        fake_outage_fail.on_variable_list = fail_after_first_read
+        with self.run_cli(fake_outage_fail) as (code, _out, err, _):
+            self.assertEqual(code, 1)
+            self.assertIn("variable-set", fake_outage_fail.events)
+            self.assertIn("CI_ON_DEMAND IS UNSET", err)
+            self.assertIn("gh variable set CI_ON_DEMAND --body true", err)
+
     def test_restore_retries_transient_error_and_warns_loudly_on_failure(self) -> None:
         # Transient 502 on first variable set succeeds on retry.
         fake_retry = FakeGitHub(on_set=[gateway_error("variable", "set"), None])
@@ -642,7 +743,8 @@ class BootstrapTests(unittest.TestCase):
     def test_partial_invalidation_failure_and_list_failure_and_comment_failure(
         self,
     ) -> None:
-        # One PR invalidation fails while the next PR still succeeds.
+        # One PR invalidation fails while the next PR still succeeds; audit is
+        # posted and the command fails (exit 1) with the retry and wait commands.
         fake = FakeGitHub(
             open_snapshots=[
                 [
@@ -660,22 +762,30 @@ class BootstrapTests(unittest.TestCase):
                 180: subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 500")
             },
         )
-        with self.run_cli(fake, "--no-wait") as (code, _out, err, _):
-            self.assertEqual(code, 0)
+        with self.run_cli(fake, "--no-wait") as (code, _out, err, req):
+            self.assertEqual(code, 1)
+            self.assertEqual(fake.on_demand, "true")
             self.assertEqual(fake.invalidated, [182])
             self.assertIn("dispatching ci-invalidate.yml for PR #180 failed", err)
+            self.assertIn("invalidating window PR(s) #180 failed", err)
+            self.assertIn("gh workflow run ci-invalidate.yml", err)
+            self.assertIn(f"python3 tools/ci.py wait {req}", err)
             self.assertIn("dispatch failed: HTTP 500", fake.comments[0])
             self.assertIn("PR #182:", fake.comments[0])
 
-        # Post-window open PR listing failure warns and records it in the audit comment.
+        # Post-window open PR listing failure posts the audit and fails (exit 1)
+        # with manual recovery instructions.
         fake_list = FakeGitHub(
             list_after_error=subprocess.CalledProcessError(
                 1, ["gh"], stderr="HTTP 500: list down"
             )
         )
-        with self.run_cli(fake_list, "--no-wait") as (code, _out, err, _):
-            self.assertEqual(code, 0)
+        with self.run_cli(fake_list, "--no-wait") as (code, _out, err, req):
+            self.assertEqual(code, 1)
+            self.assertEqual(fake_list.on_demand, "true")
             self.assertIn("Warning: could not list open PRs", err)
+            self.assertIn("post-window open PR listing failed", err)
+            self.assertIn(f"python3 tools/ci.py wait {req}", err)
             self.assertIn("could not list open PRs", fake_list.comments[0])
 
         # Audit comment failure on happy path prints the unsent comment and exits 1.

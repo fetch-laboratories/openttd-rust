@@ -15,7 +15,7 @@ import threading
 import time
 import tomllib
 import uuid
-from collections.abc import Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import cache, partial
@@ -1366,40 +1366,95 @@ def restore_on_demand(repository: str) -> str:
     return restored_at
 
 
-def _unset_on_demand(repository: str) -> str:
+def _recover_failed_delete(
+    repository: str, defer: Callable[[], contextlib.AbstractContextManager[None]]
+) -> None:
+    """After a failed or interrupted delete, restore CI_ON_DEMAND=true whenever
+    it is not known to still be 'true' (including when the read fails)."""
+    with defer():
+        known_true = False
+        try:
+            known_true = variable(repository, "CI_ON_DEMAND") == "true"
+        except (ValueError, OSError, subprocess.CalledProcessError):
+            known_true = False
+        if not known_true:
+            restore_on_demand(repository)
+
+
+def _unset_on_demand(
+    repository: str,
+    defer: Callable[
+        [], contextlib.AbstractContextManager[None]
+    ] = contextlib.nullcontext,
+) -> str:
     """Delete CI_ON_DEMAND and record the UTC timestamp. If deletion errors or is
-    interrupted after mutating GitHub, restore immediately before re-raising."""
+    interrupted and CI_ON_DEMAND is not known to remain 'true', restore it."""
     try:
         gh("variable", "delete", "CI_ON_DEMAND", "--repo", repository)
     except BaseException:
-        with contextlib.suppress(subprocess.CalledProcessError):
-            if variable(repository, "CI_ON_DEMAND") != "true":
-                restore_on_demand(repository)
+        _recover_failed_delete(repository, defer)
         raise
     unset_at = utc_stamp(datetime.now(timezone.utc))
     print(f"Unset CI_ON_DEMAND at {unset_at}", flush=True)
     return unset_at
 
 
-@contextlib.contextmanager
-def _trap_termination() -> Generator[None, None, None]:
-    """Convert SIGTERM/SIGHUP into BootstrapInterrupted while CI_ON_DEMAND is
-    unset so `finally` still restores CI_ON_DEMAND=true."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
+class _TerminationGuard:
+    """Convert SIGTERM/SIGHUP into BootstrapInterrupted during the bootstrap
+    window, and defer SIGTERM/SIGHUP/SIGINT while `defer()` is active so
+    cancellation cannot abort restoring CI_ON_DEMAND=true mid-flight."""
 
-    def handle(signum: int, _frame: object) -> None:
+    def __init__(self) -> None:
+        self._deferring = False
+        self._pending: int | None = None
+        self._pending_int = False
+        self._previous: dict[int, Any] = {}
+
+    def _handle_term(self, signum: int, _frame: object) -> None:
+        if self._deferring:
+            if self._pending is None:
+                self._pending = signum
+            return
         raise BootstrapInterrupted(signum)
 
-    previous = {
-        sig: signal.signal(sig, handle) for sig in (signal.SIGTERM, signal.SIGHUP)
-    }
-    try:
-        yield
-    finally:
-        for sig, handler in previous.items():
+    def _handle_int(self, _signum: int, _frame: object) -> None:
+        self._pending_int = True
+
+    def __enter__(self) -> _TerminationGuard:
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                self._previous[sig] = signal.signal(sig, self._handle_term)
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        for sig, handler in self._previous.items():
             signal.signal(sig, handler)
+        self._previous.clear()
+
+    @contextlib.contextmanager
+    def defer(self) -> Generator[None, None, None]:
+        was_deferring = self._deferring
+        self._deferring = True
+        prev_int: Any = None
+        on_main = threading.current_thread() is threading.main_thread()
+        if on_main and not was_deferring:
+            prev_int = signal.signal(signal.SIGINT, self._handle_int)
+        try:
+            yield
+        finally:
+            self._deferring = was_deferring
+            if on_main and not was_deferring:
+                signal.signal(signal.SIGINT, prev_int)
+
+    def consume_pending(self) -> BaseException | None:
+        if self._pending_int:
+            self._pending_int = False
+            return KeyboardInterrupt()
+        if self._pending is not None:
+            signum = self._pending
+            self._pending = None
+            return BootstrapInterrupted(signum)
+        return None
 
 
 def _check_plan_state(
@@ -1680,6 +1735,29 @@ def _validate_bootstrap(
     return pull, head, before_pulls
 
 
+def _invalidation_error(window: BootstrapWindow, path: Path | None) -> str | None:
+    """Failure message with recovery commands when post-window invalidation is
+    incomplete, or None when every required invalidation succeeded."""
+    resume = f" Resume waiting with: python3 tools/ci.py wait {path}" if path else ""
+    if window.list_error:
+        return (
+            f"post-window open PR listing failed ({window.list_error}); check "
+            f"open PRs pushed since {window.unset_at} and dispatch: "
+            f"gh workflow run {INVALIDATE} --repo {window.repository} "
+            f"--ref {PROTECTED_REF} -f pr=N.{resume}"
+        )
+    failed = [item for item in (window.invalidations or []) if item.error]
+    if not failed:
+        return None
+    commands = "; ".join(
+        f"gh workflow run {INVALIDATE} --repo {window.repository} "
+        f"--ref {PROTECTED_REF} -f pr={item.pr}"
+        for item in failed
+    )
+    prs = ", ".join(f"#{item.pr}" for item in failed)
+    return f"invalidating window PR(s) {prs} failed; retry with: {commands}.{resume}"
+
+
 def bootstrap(args: argparse.Namespace) -> Path:
     """Automate docs/root-workflow.md's bootstrap Full CI_ON_DEMAND window."""
     actor = bootstrap_actor(args.agent, args.model, args.effort)
@@ -1687,8 +1765,8 @@ def bootstrap(args: argparse.Namespace) -> Path:
     pull, head, before_pulls = _validate_bootstrap(repository, args)
     request_args = _bootstrap_request_args(args, repository, head)
     plan_timeout = min(args.plan_timeout, args.timeout)
-    with _trap_termination():
-        unset_at = _unset_on_demand(repository)
+    with _TerminationGuard() as guard:
+        unset_at = _unset_on_demand(repository, guard.defer)
         window = BootstrapWindow(repository, args.pr, head, unset_at, "")
         path: Path | None = None
         window_error: BaseException | None = None
@@ -1699,15 +1777,20 @@ def bootstrap(args: argparse.Namespace) -> Path:
             wait_for_plan(path, plan_timeout, args.interval, window)
         except BaseException as error:
             window_error = error
-            window.error = str(error)
+            window.error = str(error) or type(error).__name__
         finally:
-            window.restored_at = restore_on_demand(repository)
-    if window_error is not None and not isinstance(window_error, Exception):
-        raise window_error
+            with guard.defer():
+                window.restored_at = restore_on_demand(repository)
+        if pending := guard.consume_pending():
+            if window_error is None:
+                window_error = pending
+                window.error = str(pending) or type(pending).__name__
     invalidate_window_prs(repository, args.pr, before_pulls, window)
     _finish_bootstrap_comment(window, actor, path, window_error)
     if window_error is not None:
         raise window_error
+    if problem := _invalidation_error(window, path):
+        raise ValueError(problem)
     if path is None:
         raise AssertionError("unreachable")
     return path
