@@ -905,19 +905,6 @@ public:
 };
 
 /**
- * Generic helper function that checks if all elements of the range are equal with respect to the given predicate.
- * @param begin The start of the range.
- * @param end The end of the range.
- * @param pred The predicate to use.
- * @return True if all elements are equal, false otherwise.
- */
-template <class It, class Pred>
-inline bool AllEqual(It begin, It end, Pred pred)
-{
-	return std::adjacent_find(begin, end, std::not_fn(pred)) == end;
-}
-
-/**
  * Get the nested widget with number \a widnum from the nested widget tree.
  * @tparam NWID Type of the nested widget.
  * @param widnum Widget number of the widget to retrieve.
@@ -1089,7 +1076,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 
 
 inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
-inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w) { openttd_rust_set_object_to_place_wnd(icon, pal, mode, w); }
 
 /**
  * Handle the pressing of a button (to build things), with the playing of the click sound.

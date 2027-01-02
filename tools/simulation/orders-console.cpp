@@ -104,7 +104,7 @@ static bool VisitsScenario(std::span<std::string_view> args)
 	Backup<CompanyID> company(_current_company, CompanyID::Begin());
 	auto station = [&](Vehicle *u, VehicleOrderID index, uint16_t destination) {
 		Order order;
-		order.MakeGoToStation(StationID(destination));
+		FixtureOrderMakeGoToStation(order, StationID(destination));
 		order.SetStopLocation(OrderStopLocation::FarEnd);
 		CheckCommand("visit-station", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, u->index, index, order));
 	};
@@ -118,7 +118,7 @@ static bool VisitsScenario(std::span<std::string_view> args)
 	/* A conditional load-percentage branch back to the first stop. */
 	Vehicle *conditional = vehicle(18, VEH_ROAD);
 	Order branch;
-	branch.MakeConditional(0);
+	FixtureOrderMakeConditional(branch, 0);
 	CheckCommand("conditional", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, conditional->index, 1, branch));
 	CheckCommand("condition", Command<CMD_MODIFY_ORDER>::Do(DoCommandFlag::Execute, conditional->index, 1, MOF_COND_VARIABLE, to_underlying(OrderConditionVariable::LoadPercentage)));
 	CheckCommand("comparator", Command<CMD_MODIFY_ORDER>::Do(DoCommandFlag::Execute, conditional->index, 1, MOF_COND_COMPARATOR, to_underlying(OrderConditionComparator::LessThan)));
@@ -152,7 +152,7 @@ static bool VisitsScenario(std::span<std::string_view> args)
 		}
 		if (best == nullptr) std::abort();
 		Order order;
-		order.MakeGoToDepot(best->index, OrderDepotTypeFlag::PartOfOrders, {}, action, CARGO_NO_REFIT);
+		FixtureOrderMakeGoToDepot(order, best->index, OrderDepotTypeFlag::PartOfOrders, {}, action, CARGO_NO_REFIT);
 		CheckCommand("visit-depot", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, u->index, index, order));
 		if (cargo != CARGO_NO_REFIT) CheckCommand("depot-refit", Command<CMD_ORDER_REFIT>::Do(DoCommandFlag::Execute, u->index, index, cargo));
 	};
@@ -228,7 +228,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		FIXTURE_SET(v, OrderList, orders, new OrderList(v));
 		for (size_t index = 0; index < 300; ++index) FIXTURE_GET(v, OrderList, orders)->InsertOrderAt(Order(station), 255);
 		Order conditional;
-		conditional.MakeConditional(200);
+		FixtureOrderMakeConditional(conditional, 200);
 		conditional.SetConditionVariable(OrderConditionVariable::Unconditionally);
 		v->Orders()[0] = conditional;
 		fmt::print(stderr, "ORDERS oversized {} {}\n", v->Orders().size(), GetOrderDistance(1, 0, v));
@@ -244,7 +244,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		CheckCommand("clear", Command<CMD_DELETE_ORDER>::Do(DoCommandFlag::Execute, v->index, VehicleOrderID(255)));
 		for (uint8_t index = 0; index < 2; ++index) {
 			Order order;
-			order.MakeGoToStation(stations[index].GetDestination().ToStationID());
+			FixtureOrderMakeGoToStation(order, stations[index].GetDestination().ToStationID());
 			order.SetStopLocation(OrderStopLocation::FarEnd);
 			CheckCommand("insert", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, v->index, index, order));
 			CheckCommand("wait", Command<CMD_CHANGE_TIMETABLE>::Do(DoCommandFlag::Execute, v->index, index, MTF_WAIT_TIME, 43 + index));
@@ -264,7 +264,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		for (Depot *candidate : FixtureDepots()) if (candidate->xy == FIXTURE_GET(v, Tile, tile)) depot = candidate;
 		if (depot == nullptr) std::abort();
 		Order order;
-		order.MakeGoToDepot(depot->index, OrderDepotTypeFlag::PartOfOrders, {}, OrderDepotActionFlag::Unbunch, CARGO_NO_REFIT);
+		FixtureOrderMakeGoToDepot(order, depot->index, OrderDepotTypeFlag::PartOfOrders, {}, OrderDepotActionFlag::Unbunch, CARGO_NO_REFIT);
 		CheckCommand("unbunch", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, v->index, 2, order));
 		/* Declared typed inputs: both real depot peers have initialized trip samples. */
 		FIXTURE_CONSIST(v, round_trip_time) = 4000;

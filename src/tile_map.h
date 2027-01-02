@@ -168,18 +168,6 @@ inline void SetTileOwner(Tile tile, Owner owner)
 }
 
 /**
- * Checks if a tile belongs to the given owner
- *
- * @param tile The tile to check
- * @param owner The owner to check against
- * @return True if a tile belongs the the given owner
- */
-inline bool IsTileOwner(Tile tile, Owner owner)
-{
-	return GetTileOwner(tile) == owner;
-}
-
-/**
  * Set the tropic zone
  * @param tile the tile to set the zone of
  * @param type the new type

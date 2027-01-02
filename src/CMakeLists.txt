@@ -131,7 +131,6 @@ add_files(
     graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
-    rust/vehicle_gui_ffi.h
     ground_vehicle.cpp
     ground_vehicle.hpp
     group.h
@@ -284,7 +283,6 @@ add_files(
     order_cmd.cpp
     order_cmd.h
     order_func.h
-    order_gui.cpp
     order_type.h
     palette_func.h
     pbs.cpp
@@ -414,7 +412,6 @@ add_files(
     vehicle_cmd.cpp
     vehicle_cmd.h
     vehicle_func.h
-    vehicle_gui.h
     vehicle_type.h
     vehiclelist.cpp
     vehiclelist.h

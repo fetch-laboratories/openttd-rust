@@ -13,7 +13,7 @@ use super::parts::{
     make_window_nwidget_tree,
 };
 use super::{invalidate_leaf_dimension_cache, scrollbar};
-use crate::geometry_type::{Dimension, Point, Rect};
+use crate::geometry_type::{Dimension, Rect};
 use crate::gfx_type::Colours;
 use crate::services::ffi_slice;
 use crate::strings_type::StringID;
@@ -467,20 +467,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_matrix_set_count(
     count: i32,
 ) {
     live(nwid).set_count(count);
-}
-
-/// `NWidgetLeaf::ButtonHit`.
-///
-/// # Safety
-/// `nwid` is a live leaf widget, and `pt` is readable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_leaf_button_hit(
-    nwid: *mut WidgetRecord,
-    pt: *const Point,
-) -> u8 {
-    // SAFETY: This function's contract.
-    live(nwid).button_hit(unsafe { pt.read() }).into()
 }
 
 /// `NWidgetScrollbar::GetHorizontalDimension`.

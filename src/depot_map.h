@@ -14,52 +14,6 @@
 #include "station_map.h"
 
 /**
- * Check if a tile is a depot and it is a depot of the given type.
- */
-inline bool IsDepotTypeTile(Tile tile, TransportType type)
-{
-	switch (type) {
-		default: NOT_REACHED();
-		case TRANSPORT_RAIL:
-			return IsRailDepotTile(tile);
-
-		case TRANSPORT_ROAD:
-			return IsRoadDepotTile(tile);
-
-		case TRANSPORT_WATER:
-			return IsShipDepotTile(tile);
-
-		case TRANSPORT_AIR:
-			return IsHangarTile(tile);
-	}
-}
-
-/**
- * Get the index of which depot is attached to the tile.
- * @param t the tile
- * @pre IsRailDepotTile(t) || IsRoadDepotTile(t) || IsShipDepotTile(t)
- * @return DepotID
- */
-inline DepotID GetDepotIndex(Tile t)
-{
-	/* Hangars don't have a Depot class, thus store no DepotID. */
-	assert(IsRailDepotTile(t) || IsRoadDepotTile(t) || IsShipDepotTile(t));
-	return DepotID{t.m2()};
-}
-
-/**
- * Get the destination index of a 'depot'. For hangars that's the station index, for the rest a depot index.
- * @param t the tile
- * @pre IsRailDepotTile(t) || IsRoadDepotTile(t) || IsShipDepotTile(t) || IsHangarTile(t)
- * @return DepotID
- */
-inline DestinationID GetDepotDestinationIndex(Tile t)
-{
-	if (IsHangarTile(t)) return GetStationIndex(t);
-	return GetDepotIndex(t);
-}
-
-/**
  * Get the type of vehicles that can use a depot
  * @param t The tile
  * @pre IsDepotTile(t)

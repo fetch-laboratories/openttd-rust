@@ -18,6 +18,7 @@ use crate::build_vehicle_gui::build_window::show_build_vehicle_window;
 use crate::company_gui::show_company_livery_window;
 use crate::dropdown::show_drop_down_list;
 use crate::misc_gui::{show_query, show_query_string};
+use crate::order_gui::show_orders_window;
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_shared_orders;
 use crate::vehicle_gui::view_window::show_vehicle_view_window;
 use crate::vehicle_gui::{integer, set_mouse_cursor_vehicle, signed};
@@ -54,8 +55,8 @@ use openttd_kernels::gui_api::{
     get_window_class_for_vehicle_type, gfx_draw_line, gfx_fill_rect, group_list,
     group_statistics_get, groups, is_all_group_id, is_default_group_id, is_valid_company,
     local_company, maxdim, new_window, reset_object_to_place, set_object_to_place_wnd,
-    show_orders_window, special_mouse_mode, std_sort, str_natural_compare, using_wallclock_units,
-    vehicle_clicked, vehicles_clicked, widget_dimensions,
+    special_mouse_mode, std_sort, str_natural_compare, using_wallclock_units, vehicle_clicked,
+    vehicles_clicked, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
