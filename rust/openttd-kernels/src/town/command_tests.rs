@@ -866,7 +866,7 @@ fn cmd_rename_town_and_verify_town_name_enforce_generated_and_custom_uniqueness(
         t.cached_name = NativeVec::new();
     });
     let t2_id = TownID::from_base(4);
-    let _t2 = fixture.towns.add_at(t2_id.base(), |t| {
+    let t2 = fixture.towns.add_at(t2_id.base(), |t| {
         t.xy = TileIndex::from_base(10 * 64 + 10);
         t.townnamegrfid = 0;
         t.townnametype = SPECSTR_TOWNNAME_START.base() as u16;
@@ -971,6 +971,19 @@ fn cmd_rename_town_and_verify_town_name_enforce_generated_and_custom_uniqueness(
         .error,
         STR_ERROR_NAME_MUST_BE_UNIQUE
     );
+
+    // Decision 3.8 positive rename: renaming another town to town 0's generated-only spelling
+    // succeeds (IsUniqueTownName inspects custom names only), a duplicate custom rename fails,
+    // and clearing the temporary custom name restores uniqueness before the founding check.
+    assert!(rename(t2_id, &generated).succeeded());
+    // SAFETY: Live town record in test pool.
+    let renamed_t2 = unsafe { get_cached_name(t2).bytes() };
+    assert_eq!(renamed_t2, generated.as_slice());
+    assert_eq!(
+        rename(TOWN, &generated).error,
+        STR_ERROR_NAME_MUST_BE_UNIQUE
+    );
+    assert!(rename(t2_id, b"").succeeded());
 
     // Founding with town 0's generated spelling as custom text succeeds on a valid site
     // (`custom-generated`, Round 1 correction: IsUniqueTownName inspects custom names only),

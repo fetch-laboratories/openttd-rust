@@ -1538,23 +1538,149 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
-    /// `HouseScopeResolver::GetVariable` (`0x40..=0x47`, `0x60..=0x67`, `0x7A`, `0xFF`),
-    /// `0x44` u8 clamping, `0x61` local-id mapping, `0x65` 2x2 origin exclusion & Manhattan
-    /// distance, `0x64` acceptance-history OR + signed offset + invalid cargo, and prospective
-    /// `initial_random_bits` vs live map bits.
-    /// Helper: run a real Action2 `DeterministicSpriteGroup` storing `variable` into reg `0x101`
-    /// through production `get_house_callback_args` across construction, production, and prototype
-    /// contexts, plus `grf_version` 7 vs 8 for `0x62` and `RandomizedSpriteGroup` for prospective
-    /// vs live random bits.
+    /// Helper: verify distinct `Purchase` vs `Default` sprite-group routing and prospective
+    /// `initial_random_bits` vs live map `random_bits`, clearing both slots before locals drop.
     #[expect(
         unsafe_code,
-        reason = "installs temporary test sprite groups on a test house spec"
+        reason = "installs and clears temporary test sprite groups on a test house spec"
+    )]
+    fn assert_house_prospective_vs_live_groups(
+        first: u16,
+        origin: TileIndex,
+        town: *mut Town,
+        default_program: *const crate::newgrf_spritegroup::SpriteGroup,
+    ) {
+        use super::{CallbackArgs, get_house_callback_args};
+        use crate::house::HouseSpec;
+        use crate::newgrf_callbacks::CallbackID;
+        use crate::newgrf_commons::StandardSpriteGroup;
+        use crate::newgrf_spritegroup::{
+            CallbackResultSpriteGroup, RandomizedSpriteGroup, RandomizedSpriteGroupCompareMode,
+            RegisterSpan, SpriteGroup, SpriteGroupID, VarSpriteGroupScope,
+        };
+
+        let p0 = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 10,
+        };
+        let p1 = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 11,
+        };
+        let random_purchase = RandomizedSpriteGroup {
+            base: SpriteGroup::of::<RandomizedSpriteGroup>(SpriteGroupID::Invalid),
+            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+            triggers: 1,
+            count: 0,
+            lowest_randbit: 0,
+            groups: NativeVec::from_vec(vec![&raw const p0.base, &raw const p1.base]),
+        };
+        let l0 = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 20,
+        };
+        let l1 = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 21,
+        };
+        let random_live = RandomizedSpriteGroup {
+            base: SpriteGroup::of::<RandomizedSpriteGroup>(SpriteGroupID::Invalid),
+            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+            triggers: 1,
+            count: 0,
+            lowest_randbit: 0,
+            groups: NativeVec::from_vec(vec![&raw const l0.base, &raw const l1.base]),
+        };
+
+        // 1. Purchase = random_purchase (10/11), Default = deterministic program (7): proves
+        // prospective construction takes Purchase while live callback takes Default.
+        // SAFETY: Test house spec is live; pointers are cleared before locals drop.
+        unsafe {
+            let prop = &mut (*HouseSpec::get(first)).grf_prop;
+            prop.set_sprite_group(
+                StandardSpriteGroup::Purchase,
+                &raw const random_purchase.base,
+            );
+            prop.set_sprite_group(StandardSpriteGroup::Default, default_program);
+        }
+        let cb_prospective_p = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
+                not_yet_constructed: true,
+                initial_random_bits: 0xA5,
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        let cb_live_prog = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_PRODUCE_CARGO.to_underlying(),
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        assert_eq!((cb_prospective_p, cb_live_prog), (11, 7));
+
+        // 2. Purchase = random_purchase (10/11), Default = distinct random_live (20/21): proves
+        // prospective uses initial_random_bits on Purchase while live uses map random_bits on Default.
+        // SAFETY: Test house spec is live; pointers are cleared immediately below.
+        unsafe {
+            let prop = &mut (*HouseSpec::get(first)).grf_prop;
+            prop.set_sprite_group(StandardSpriteGroup::Default, &raw const random_live.base);
+        }
+        let cb_prospective_1 = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
+                not_yet_constructed: true,
+                initial_random_bits: 0xA5,
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        let cb_prospective_0 = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
+                not_yet_constructed: true,
+                initial_random_bits: 0xA4,
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        let cb_live_rand = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_PRODUCE_CARGO.to_underlying(),
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        assert_eq!(
+            (cb_prospective_1, cb_prospective_0, cb_live_rand),
+            (11, 10, 20)
+        );
+
+        // SAFETY: Clear temporary sprite group pointers before locals drop.
+        unsafe {
+            let prop = &mut (*HouseSpec::get(first)).grf_prop;
+            prop.set_sprite_group(StandardSpriteGroup::Purchase, ptr::null());
+            prop.set_sprite_group(StandardSpriteGroup::Default, ptr::null());
+        }
+    }
+
+    /// Helper: run a real Action2 `DeterministicSpriteGroup` storing `variable` into reg `0x101`
+    /// through production `get_house_callback_args` across construction, production, and prototype
+    /// contexts, plus `grf_version` 7 vs 8 for `0x62` via field-sized writes on the single stable
+    /// `grf_ptr`, and distinct `Purchase` vs `Default` randomized routing.
+    #[expect(
+        unsafe_code,
+        reason = "installs temporary test sprite groups and writes grf_version via stable pointer"
     )]
     fn assert_house_action2_callback_matrix(
         first: u16,
         origin: TileIndex,
         town: *mut Town,
-        grf: &mut crate::newgrf::GRFFile,
+        grf_ptr: *mut crate::newgrf::GRFFile,
     ) {
         use super::{CallbackArgs, get_house_callback_args};
         use crate::cargo_type::CargoTypes;
@@ -1564,9 +1690,8 @@ mod tests {
         use crate::newgrf_spritegroup::{
             CallbackResultSpriteGroup, DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
             DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
-            DeterministicSpriteGroupResult, DeterministicSpriteGroupSize, RandomizedSpriteGroup,
-            RandomizedSpriteGroupCompareMode, RegisterSpan, SpriteGroup, SpriteGroupID,
-            VarSpriteGroupScope,
+            DeterministicSpriteGroupResult, DeterministicSpriteGroupSize, RegisterSpan,
+            SpriteGroup, SpriteGroupID, VarSpriteGroupScope,
         };
 
         let ok = CallbackResultSpriteGroup {
@@ -1642,6 +1767,8 @@ mod tests {
             regs[1] as u32
         };
 
+        // SAFETY: Field-sized load from the single stable GRFFile pointer.
+        let grfid = unsafe { ptr::addr_of!((*grf_ptr).grfid).read() };
         let hash2 = crate::tile_map::tile_hash_2bit(20, 20) << 2;
         let same_66 = (1 << 8 | 42) << 16 | (1 << 8 | 255);
         // (var, param, expected_construction, expected_production, expected_prototype)
@@ -1667,7 +1794,7 @@ mod tests {
             (0x62, 0x00, 0x0302_1000, 0x0302_1000, 0),
             (0x63, 0x10, 14, 14, 0),
             (0x66, 0x00, same_66, same_66, u32::MAX),
-            (0x67, 0x00, grf.grfid, grf.grfid, 0),
+            (0x67, 0x00, grfid, grfid, 0),
         ];
         for &(var, param, exp_con, exp_prod, exp_proto) in matrix {
             let con = eval(
@@ -1724,7 +1851,8 @@ mod tests {
         }
 
         // 0x62 under GRF v7 scales tile height by TILE_HEIGHT (8): z=2 -> 16 (0x10).
-        grf.grf_version = 7;
+        // SAFETY: Field-sized write through the single stable GRFFile pointer ends before eval.
+        unsafe { ptr::addr_of_mut!((*grf_ptr).grf_version).write(7) };
         assert_eq!(
             eval(
                 CallbackID::CBID_HOUSE_PRODUCE_CARGO,
@@ -1736,7 +1864,8 @@ mod tests {
             ),
             0x0310_1000
         );
-        grf.grf_version = 8;
+        // SAFETY: Restore v8 via the same stable pointer before subsequent callbacks.
+        unsafe { ptr::addr_of_mut!((*grf_ptr).grf_version).write(8) };
 
         // 0x45 reflects world generation in all three contexts (including prototype).
         crate::genworld::set_generating(true);
@@ -1764,49 +1893,13 @@ mod tests {
         );
         crate::genworld::set_generating(false);
 
-        // RandomizedSpriteGroup selects prospective initial_random_bits (0xA5 -> bit 0 = 1 -> 11)
-        // on construction and live map random_bits (0x5A -> bit 0 = 0 -> 10) on live callbacks.
-        let zero = CallbackResultSpriteGroup {
-            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
-            result: 10,
-        };
-        let one = CallbackResultSpriteGroup {
-            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
-            result: 11,
-        };
-        let random = RandomizedSpriteGroup {
-            base: SpriteGroup::of::<RandomizedSpriteGroup>(SpriteGroupID::Invalid),
-            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
-            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
-            triggers: 1,
-            count: 0,
-            lowest_randbit: 0,
-            groups: NativeVec::from_vec(vec![&raw const zero.base, &raw const one.base]),
-        };
-        // SAFETY: Test house spec is live.
-        unsafe {
-            let prop = &mut (*HouseSpec::get(first)).grf_prop;
-            prop.set_sprite_group(StandardSpriteGroup::Purchase, &raw const random.base);
-            prop.set_sprite_group(StandardSpriteGroup::Default, &raw const random.base);
-        }
-        let cb_prospective = get_house_callback_args(
-            &CallbackArgs {
-                callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
-                not_yet_constructed: true,
-                initial_random_bits: 0xA5,
-                ..CallbackArgs::new(first, origin, town)
-            },
-            RegisterSpan::EMPTY,
-        );
-        let cb_live = get_house_callback_args(
-            &CallbackArgs {
-                callback: CallbackID::CBID_HOUSE_PRODUCE_CARGO.to_underlying(),
-                ..CallbackArgs::new(first, origin, town)
-            },
-            RegisterSpan::EMPTY,
-        );
-        assert_eq!((cb_prospective, cb_live), (11, 10));
+        assert_house_prospective_vs_live_groups(first, origin, town, &raw const program.base);
     }
+
+    /// `HouseScopeResolver::GetVariable` (`0x40..=0x47`, `0x60..=0x67`, `0x7A`, `0xFF`),
+    /// `0x44` u8 clamping, `0x61` local-id mapping, `0x65` 2x2 origin exclusion & Manhattan
+    /// distance, `0x64` acceptance-history OR + signed offset + invalid cargo, and prospective
+    /// `initial_random_bits` vs live map bits.
 
     #[test]
     #[expect(
@@ -1911,8 +2004,11 @@ mod tests {
 
         super::reset_house_classes();
         let foreign_cls = super::allocate_house_class_id(7, foreign.grfid);
-        let own_cls = super::allocate_house_class_id(42, grf.grfid);
+        let own_grfid = grf.grfid;
+        let own_cls = super::allocate_house_class_id(42, own_grfid);
         assert_eq!((foreign_cls, own_cls), (1, 2));
+        // Single stable raw pointer for both house specs and field-sized grf_version updates.
+        let grf_ptr: *mut GRFFile = &raw mut grf;
 
         // Locate a 2x2 original house and install a 4-part NewGRF house at `first..first+4` + 1 foreign.
         // SAFETY: Serialized test access to house_specs and house_mngr.
@@ -1949,8 +2045,8 @@ mod tests {
             unsafe {
                 let spec = HouseSpec::get(id);
                 (*spec).clone_from(&*HouseSpec::get(orig_2x2 + i as u16));
-                (*spec).grf_prop.props.grffile = (&raw const grf).cast();
-                (*spec).grf_prop.props.grfid = grf.grfid;
+                (*spec).grf_prop.props.grffile = grf_ptr.cast();
+                (*spec).grf_prop.props.grfid = own_grfid;
                 (*spec).grf_prop.props.local_id = 0x345 + i as u16;
                 (*spec).class_id = own_cls;
                 if i == 0 {
@@ -1958,7 +2054,7 @@ mod tests {
                 }
                 (*mngr).mappings.data.cast_mut().add(usize::from(id)).write(
                     crate::override_manager::EntityIDMapping {
-                        grfid: grf.grfid,
+                        grfid: own_grfid,
                         entity_id: 0x45 + i as u16,
                         substitute_id: orig_2x2 + i as u16,
                     },
@@ -2031,10 +2127,10 @@ mod tests {
         }
 
         // Drive real Action2 DeterministicSpriteGroup & RandomizedSpriteGroup through production callback entry.
-        assert_house_action2_callback_matrix(first, origin, town, &mut grf);
+        assert_house_action2_callback_matrix(first, origin, town, grf_ptr);
 
         let ro = ResolverObject::new(
-            &raw const grf,
+            grf_ptr.cast_const(),
             crate::newgrf_callbacks::CallbackID::from_underlying(0),
             0,
             0,

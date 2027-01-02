@@ -1928,8 +1928,9 @@ mod tests {
         resolver::exchange(saved_reg);
     }
 
-    /// Helper: verify exact `1 + triggered_parts` RNG draws, draw order, `random_bits`, and
-    /// per-part callback-distinguished animation frames across all four house shapes and masks.
+    /// Helper: verify exact `2 + triggered_parts` RNG draws in `GM_EDITOR`, draw order,
+    /// `random_bits`, and per-part callback-distinguished animation frames across all four house
+    /// shapes and masks.
     #[expect(unsafe_code, reason = "edits test house specs and sprite groups")]
     fn assert_override_placement_rng_and_frames(
         world: &crate::map_func::World<'_>,
