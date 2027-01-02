@@ -27,7 +27,6 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-import baseline_ratchet
 import row_union
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +180,14 @@ def dump_debt(data: dict[str, Any]) -> str:
     return "{\n" + ",\n".join(entries) + "\n}\n" if entries else "{}\n"
 
 
+def _debt_exceeds(values: list[int], allowed: list[int]) -> bool:
+    """Same descending order check as `baseline_ratchet.exceeds`."""
+    values, allowed = sorted(values, reverse=True), sorted(allowed, reverse=True)
+    return len(values) > len(allowed) or any(
+        value > limit for value, limit in zip(values, allowed, strict=False)
+    )
+
+
 def _merge_debt_site(
     key: str,
     mine: list[int] | None,
@@ -193,14 +200,14 @@ def _merge_debt_site(
         return mine
     if (
         before is not None
-        and (mine is None or not baseline_ratchet.exceeds(mine, before))
-        and (other is None or not baseline_ratchet.exceeds(other, before))
+        and (mine is None or not _debt_exceeds(mine, before))
+        and (other is None or not _debt_exceeds(other, before))
     ):
         if mine is None or other is None:
             return None
-        if not baseline_ratchet.exceeds(mine, other):
+        if not _debt_exceeds(mine, other):
             return mine
-        if not baseline_ratchet.exceeds(other, mine):
+        if not _debt_exceeds(other, mine):
             return other
     raise ValueError(f"both sides changed {key}")
 
