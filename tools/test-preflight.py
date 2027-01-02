@@ -2352,6 +2352,57 @@ class CompileCheckTests(unittest.TestCase):
         for env in seen.values():
             self.assertNotIn("PROBE_COMPILE_ONLY", env)
 
+    def test_compile_check_scopes_simulation_python_and_reference_links(self) -> None:
+        check = tool("compile-check")
+        modules = [
+            SimpleNamespace(__name__=f"simulation.{n}") for n in ("gui", "towns")
+        ]
+        probes = [SimpleNamespace(__name__="simulation.clocks")]
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules),
+            patch("simulation.registry.probe_modules", return_value=probes),
+            patch.object(check, "_available_roles", return_value=check.ROLES),
+            patch.object(check, "comparisons", return_value=[Path("c.py")]),
+        ):
+            # Non-adapter pure-Python scenario file skips completely (#1798).
+            self.assertIsNone(
+                check._planned_jobs(["tools/simulation/newgrf_snowline.py"], [])
+            )
+            # Adapter-owning Python file alone builds only that adapter.
+            gui_only = check._planned_jobs(["tools/simulation/gui.py"], [])
+            assert gui_only is not None
+            self.assertEqual(
+                [name for name, _ in gui_only],
+                ["adapter gui candidate", "adapter gui reference"],
+            )
+            # Port touching src/gui.h + gui.py links only gui reference; other refs compile-only.
+            port_gui = check._planned_jobs(["src/gui.h", "tools/simulation/gui.py"], [])
+            assert port_gui is not None
+            self.assertEqual(
+                [name for name, _ in port_gui],
+                [
+                    "probes clocks",
+                    "c",
+                    "adapter gui candidate",
+                    "adapter gui reference",
+                    "adapter towns candidate",
+                    "adapter towns reference, compile only",
+                ],
+            )
+            # Shared harness change links every reference adapter.
+            shared = check._planned_jobs(["tools/simulation/console_adapter.py"], [])
+            assert shared is not None
+            self.assertEqual(
+                [name for name, _ in shared],
+                [
+                    "probes clocks",
+                    "adapter gui candidate",
+                    "adapter gui reference",
+                    "adapter towns candidate",
+                    "adapter towns reference",
+                ],
+            )
+
     def test_each_family_with_scenario_probes_builds_them_linked(self) -> None:
         # #1104: a family's probe compiled only inside its scenario, so
         # #1035, #1087 and #1102 failed on CI after a passing preflight.
@@ -2582,9 +2633,15 @@ class CompileCheckTests(unittest.TestCase):
                             scenarios[name](folder, {})
                             # The scenario runs each probe as soon as it is
                             # built, so a later failed compile keeps the
-                            # evidence of the runs before it.
+                            # evidence of the runs before it. Each probe runs
+                            # one or more compile steps before its run.
                             self.assertEqual(
-                                events, ["compile", "run"] * (len(events) // 2)
+                                [
+                                    event
+                                    for i, event in enumerate(events)
+                                    if i == 0 or event != events[i - 1]
+                                ],
+                                ["compile", "run"] * events.count("run"),
                             )
                 with self.subTest(family=name):
                     self.assertTrue(recorded[name, "scenario"])
@@ -3770,10 +3827,15 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     *preflight.SHELL,
                     f"echo fw-start >> {order_log}; sleep 0.05; echo fw-end >> {order_log}",
                 ]
+                feat_cmd = [
+                    *preflight.SHELL,
+                    f"echo feat-start >> {order_log}; sleep 0.02; echo feat-end >> {order_log}",
+                ]
                 platforms = [*preflight.SHELL, f"echo platforms >> {order_log}"]
                 steps = [
                     preflight.Step(preflight.PLATFORMS, platforms),
                     preflight.Step(preflight.RUST_CHECKS, rust_cmd),
+                    preflight.Step(preflight.FEATURE_POWERSET, feat_cmd),
                     preflight.Step(preflight.FORCE_WARN, fw_cmd),
                 ]
                 if rust_rc is None:  # They ran before, in the early lane.
@@ -3782,8 +3844,22 @@ class Fathom1170RegressionTests(unittest.TestCase):
                 events = order_log.read_text().splitlines()
                 expected = ["rust-start", "rust-end"] if rust_rc is not None else []
                 if expect_fw:
-                    expected += ["fw-start", "fw-end", "platforms"]
+                    expected += [
+                        "fw-start",
+                        "fw-end",
+                        "feat-start",
+                        "feat-end",
+                        "platforms",
+                    ]
                 self.assertEqual(events, expected)
+
+    def test_needs_slot_includes_feature_powerset(self) -> None:
+        with patch.object(
+            preflight, "last_timings", return_value={preflight.FEATURE_POWERSET: 1.0}
+        ):
+            options = argparse.Namespace(step=[preflight.FEATURE_POWERSET])
+            step = preflight.Step(preflight.FEATURE_POWERSET, ["true"])
+            self.assertTrue(preflight.needs_slot(options, [step]))
 
     def test_stopped_message_does_not_suggest_keep_going(self) -> None:
         output = io.StringIO()

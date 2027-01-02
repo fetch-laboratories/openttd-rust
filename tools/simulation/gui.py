@@ -30,10 +30,10 @@ import struct
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, NamedTuple, NotRequired, cast
+from typing import Any, NamedTuple, NotRequired, cast, overload
 
 if __name__ == "__main__":
     sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
@@ -471,10 +471,35 @@ class Additions:
     leagues: tuple[str, ...] = ()
 
 
+class LazySteps(Sequence[Step]):
+    """Defer expensive script-step builders (savegame patching, ChaCha20) until read (#1798)."""
+
+    def __init__(self, build: Callable[[], tuple[Step, ...]]) -> None:
+        self._build = build
+        self._steps: tuple[Step, ...] | None = None
+
+    def _resolve(self) -> tuple[Step, ...]:
+        if self._steps is None:
+            self._steps = self._build()
+        return self._steps
+
+    @overload
+    def __getitem__(self, index: int) -> Step: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[Step, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> Step | tuple[Step, ...]:
+        return self._resolve()[index]
+
+    def __len__(self) -> int:
+        return len(self._resolve())
+
+
 @dataclass(frozen=True)
 class Script:
     blitter: str
-    steps: tuple[Step, ...]
+    steps: Sequence[Step]
     # Commands that the original must send.
     commands: tuple[str, ...] = ()
     # Client settings that the harness does not set by itself.
@@ -1762,16 +1787,23 @@ GRAPHICS_OPTIONS = (
 def at_title(
     listeners: Mapping[str, int],
     *steps: Step,
+    steps_factory: Callable[[], tuple[Step, ...]] | None = None,
     settings: Mapping[str, Mapping[str, int | bool | str]] | None = None,
     sends: tuple[str, ...] = (),
 ) -> Script:
     """A script over the network, with the ports on which its peers listen. It begins at the
     title screen, whose map is empty without the title game, so that nothing in it moves."""
     listen = tuple(f"listen {name} {port}" for name, port in listeners.items())
+    first = unseen(Step("the peers listen", "listen", (), listen, 1))
+    script_steps: Sequence[Step] = (
+        LazySteps(lambda: (first, *steps, *steps_factory()))
+        if steps_factory is not None
+        else (first, *steps)
+    )
     given = {"network": {}, **(settings or {})}
     return Script(
         "32bpp-optimized",
-        (unseen(Step("the peers listen", "listen", (), listen, 1)), *steps),
+        script_steps,
         settings={
             **given,
             "network": {"participate_survey": "no", **given["network"]},
@@ -3768,7 +3800,7 @@ SCRIPTS = {
     "gui-client-list-guest": replace(
         at_title(
             {"server": 4001},
-            *guest_client_list_steps(gui_network.Admission()),
+            steps_factory=lambda: guest_client_list_steps(gui_network.Admission()),
             settings={
                 "network": {
                     "last_joined": "127.0.0.1:4001",
@@ -3783,7 +3815,9 @@ SCRIPTS = {
     "gui-chat": replace(
         at_title(
             {"server": 4001},
-            *guest_chat_steps(gui_network.Admission(), SAVE.read_bytes()),
+            steps_factory=lambda: guest_chat_steps(
+                gui_network.Admission(), SAVE.read_bytes()
+            ),
             settings={
                 "network": {
                     "last_joined": "127.0.0.1:4001",
@@ -3803,7 +3837,9 @@ SCRIPTS = {
     "gui-chat-right-to-left": replace(
         at_title(
             {"server": 4001},
-            *guest_rtl_steps(gui_network.Admission(), guest_companies_map()),
+            steps_factory=lambda: guest_rtl_steps(
+                gui_network.Admission(), guest_companies_map()
+            ),
             settings={
                 "misc": {
                     "resolution": "1024,768",

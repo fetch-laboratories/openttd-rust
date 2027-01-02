@@ -308,11 +308,11 @@ def remerge(cwd: Path, sha: str) -> str:
 def list_texts(
     cwd: Path, sha: str, parents: list[str], diff: FileDiff
 ) -> list[str] | None:
-    """One of the known lists at our side, the start of both, their side and the merge, or
-    None for another file or a merge that has no single start."""
+    """The file at our side, the start of both, their side and the merge, or
+    None for a rename or a merge that has no single start."""
     path = diff.paths[0]
     bases = git(cwd, "merge-base", "--all", *parents).split()
-    if len(diff.paths) != 1 or path not in row_union.ROWS or len(bases) != 1:
+    if len(diff.paths) != 1 or len(bases) != 1:
         return None
     texts = []
     for commit in (parents[0], bases[0], parents[1], sha):
@@ -332,14 +332,17 @@ def judge(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> str:
     content = all(m.startswith("CONFLICT (content)") for m in diff.messages)
     if not content or diff.other:
         return why or KEPT
+    path = diff.paths[0]
+    spec = row_union.spec_for(path)
+    if spec is None:
+        return why or KEPT
     texts = list_texts(cwd, sha, parents, diff)
     if texts is None:
         return why or KEPT
-    path = diff.paths[0]
     if why is None:
         # The markers show no import that a side changed elsewhere, and no attribute
         # before the conflict, which goes with the first row alone.
-        clash = not row_union.merges_items(path, texts)
+        clash = spec.rust_imports and not row_union.merges_items(path, texts)
         return (
             "an import or an attribute that the markers do not show" if clash else KEPT
         )

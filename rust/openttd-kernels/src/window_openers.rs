@@ -17,7 +17,6 @@ use crate::company_type::CompanyID;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
-use crate::industry_type::IndustryType;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 use std::ffi::c_void;
@@ -34,14 +33,10 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
-        /// `ShowIndustryCargoesWindow(id)`.
-        pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
-        /// `ShowSubsidiesList()`.
-        pub show_subsidies_list: extern "C" fn(),
     }
 }
 
@@ -81,19 +76,8 @@ pub fn show_gs_config_window() {
     (openers().show_gs_config_window)();
 }
 
-/// `ShowIndustryCargoesWindow` (`gui.h`): open the window of the industry chains, with the chain of a
-/// type, or for `NUM_INDUSTRYTYPES` with the one it chooses itself. It goes with #1514.
-pub fn show_industry_cargoes_window(id: IndustryType) {
-    (openers().show_industry_cargoes_window)(id);
-}
-
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
 /// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
     (openers().show_script_debug_window)(show_company, new_window);
-}
-
-/// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
-pub fn show_subsidies_list() {
-    (openers().show_subsidies_list)();
 }

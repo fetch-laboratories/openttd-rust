@@ -1176,6 +1176,26 @@ class InputViewportTests(unittest.TestCase):
                     10,
                 )
 
+    def test_lazy_steps_defers_guest_script_construction(self) -> None:
+        calls = 0
+
+        def build() -> tuple[gui.Step, ...]:
+            nonlocal calls
+            calls += 1
+            return (gui.pause("one", 1), gui.pause("two", 2))
+
+        lazy = gui.LazySteps(build)
+        self.assertEqual(calls, 0)
+        self.assertEqual(len(lazy), 2)
+        self.assertEqual(calls, 1)
+        self.assertEqual(lazy[0].label, "one")
+        self.assertEqual(len(lazy[:1]), 1)
+        self.assertEqual(calls, 1)
+        for name in ("gui-client-list-guest", "gui-chat", "gui-chat-right-to-left"):
+            steps = gui.SCRIPTS[name].steps
+            self.assertIsInstance(steps, gui.LazySteps)
+            self.assertGreater(len(steps), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

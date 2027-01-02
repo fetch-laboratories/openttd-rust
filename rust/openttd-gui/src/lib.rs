@@ -68,6 +68,7 @@ mod smallmap_gui;
 mod station_gui;
 mod statusbar_gui;
 mod story_gui;
+mod subsidy_gui;
 mod terraform_gui;
 mod textfile_gui;
 mod timetable_gui;
@@ -228,6 +229,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &industry_gui::INDUSTRY_DIRECTORY_DESC,
     ),
+    ("industry_gui.cpp", 3, &industry_gui::INDUSTRY_CARGOES_DESC),
     ("intro_gui.cpp", 0, &intro_gui::SELECT_GAME_DESC),
     ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
     ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
@@ -356,6 +358,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("statusbar_gui.cpp", 0, &statusbar_gui::MAIN_STATUS_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
+    ("subsidy_gui.cpp", 0, &subsidy_gui::SUBSIDIES_LIST_DESC),
     ("terraform_gui.cpp", 0, &terraform_gui::TERRAFORM_DESC),
     (
         "terraform_gui.cpp",

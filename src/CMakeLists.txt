@@ -142,7 +142,6 @@ add_files(
     industry.h
     industry_cmd.cpp
     industry_cmd.h
-    industry_gui.cpp
     industry_map.h
     industry_type.h
     industrytype.h
@@ -357,7 +356,6 @@ add_files(
     subsidy_base.h
     subsidy_cmd.h
     subsidy_func.h
-    subsidy_gui.cpp
     subsidy_type.h
     terraform_cmd.h
     textbuf_gui.h

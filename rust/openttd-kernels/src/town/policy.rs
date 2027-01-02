@@ -109,14 +109,6 @@ pub(crate) fn get_removal_cost(factor: u8) -> i64 {
         >> 8
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_climate_mask(landscape: u8) -> u16 {
-    crate::house::get_climate_mask_for_landscape(
-        crate::landscape_type::LandscapeType::from_underlying(landscape),
-    )
-    .base()
-}
-
 #[cfg(test)]
 mod tests {
     use crate::news_func::testing::{Param, encoded, error_message, take};

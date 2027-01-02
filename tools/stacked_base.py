@@ -161,26 +161,44 @@ def conflicts(run: Git, base: str, head: str) -> tuple[str, list[str]]:
         return "", sorted(set(CONFLICTED.findall(error.output)))
 
 
+def changed_files(run: Git, tip: str, head: str) -> set[str]:
+    """Files `head` changed relative to its merge base(s) with `tip`."""
+    bases = run("merge-base", "--all", tip, head).split()
+    changed: set[str] = set()
+    for base in bases:
+        changed.update(run("diff", "--name-only", base, head).splitlines())
+    return changed
+
+
 def clashes(
     run: Git, tip: str, head: str, others: Iterable[tuple[int, str]]
 ) -> dict[int, list[str]]:
     """Those of the PRs `others`, given with their heads, that `head` cannot merge
     behind on the protected `tip`, each taken alone, and the files that conflict.
-    Files either side conflicts on with `tip` itself are no other PR's conflict;
-    any other file is named even when one or both sides conflict with `tip`, so
-    that a port takes the base once, after the PRs ahead land (#1442)."""
+    A file either side conflicts on with `tip` is dropped only when it is a tip
+    artifact (at least one side did not change it, or their direct merge is clean);
+    a shared file both sides changed and directly conflict on is still named (#1442)."""
     others = list(others)
     fetch(run, [tip, head, *(sha for _, sha in others)])
     # Joined first: two heads alone also conflict over what the base has since
     # taken from one of them.
     ours, with_tip = conflicts(run, tip, head)
+    own_changed: set[str] | None = None
     found = {}
     for number, sha in others:
         theirs, their_tip = conflicts(run, tip, sha)
-        files = conflicts(run, theirs or sha, ours or head)[1]
+        raw = conflicts(run, theirs or sha, ours or head)[1]
         stale = {*with_tip, *their_tip}
-        if files := [name for name in files if name not in stale]:
-            found[number] = files
+        files = [name for name in raw if name not in stale]
+        if stale_hits := [name for name in raw if name in stale]:
+            if own_changed is None:
+                own_changed = changed_files(run, tip, head)
+            both_changed = own_changed & changed_files(run, tip, sha)
+            if shared_stale := [name for name in stale_hits if name in both_changed]:
+                direct = set(conflicts(run, sha, head)[1])
+                files.extend(name for name in shared_stale if name in direct)
+        if files:
+            found[number] = sorted(set(files))
     return found
 
 

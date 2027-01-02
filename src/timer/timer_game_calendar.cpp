@@ -31,11 +31,6 @@
 #include "../safeguards.h"
 
 
-TimerGameCalendar::YearMonthDay TimerGameCalendar::ConvertDateToYMD(Date date)
-{
-	auto ymd = openttd_rust_calendar_date_to_ymd(date.base());
-	return {Year{ymd.year}, ymd.month, ymd.day};
-}
 TimerGameCalendar::Date TimerGameCalendar::ConvertYMDToDate(Year year, Month month, Day day)
 {
 	return Date{openttd_rust_calendar_ymd_to_date(year.base(), month, day)};

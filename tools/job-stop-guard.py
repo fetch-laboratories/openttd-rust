@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook: refuse four kinds of Bash call (#1183, #1231, #1575, #1441).
+"""PreToolUse hook for Claude Code and Antigravity: refuse unsafe shell and polling calls (#1183, #1231, #1575, #1441, #1800).
 
-The first stops processes by name. Several agents run the same tools on this host, so a name pattern (`pkill -f`,
+Runs from `.claude/settings.json` (Claude Code `Bash`: exit 2 with stderr reason)
+and `.agents/hooks.json` (Antigravity `run_command`, `manage_task`, `schedule`,
+`mcp_t3-code_tool_call`: exit 0 with `{"decision": "allow"|"deny"}` on stdout).
+
+The first shell guard stops processes by name. Several agents run the same tools on this host, so a name pattern (`pkill -f`,
 `killall`, `kill $(pgrep ...)`) stops other agents' jobs as well as one's own
 ([background jobs](../docs/team.md#background-jobs)). `.claude/settings.json`
 runs this file before each Bash call. It reads `tool_input.command` with a
@@ -47,11 +51,19 @@ lost when it closed (#1441: #1400 and #1624). The refusal names
 each item went, or that nothing was left. A PR's `Closes #N` is not seen here:
 `ci.py enqueue` prints the same list for it.
 
+The fifth refuses `gh run watch`, `gh pr watch` and `gh pr checks --watch`
+(`-w`), foreground or background (#1800): wait on CI with background
+`python3 tools/ci.py` instead.
+
+Under Antigravity, the hook also refuses unsolicited `manage_task(status)`
+polling (one check is allowed after a `NotificationTimeoutSeconds` "still
+running" notice for that task), non-daemon `schedule` polling timers, and
+`watch_pull_request` MCP calls (#710, #1800).
+
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
 a path piped to `xargs`, a command inside `bash -c '...'` or `eval`, and
 process IDs passed through a file or a function's arguments pass. The guard
-is for commands agents ordinarily write, not for evasion, and only Claude Code
-runs it.
+is for commands agents ordinarily write, not for evasion.
 
     python3 tools/job-stop-guard.py < hook-input.json
 """
@@ -100,6 +112,52 @@ CLOSE_REASON = (
     "`gh issue close {issue} --comment '...\nOwed: <where each went, or "
     "nothing>'`; see docs/planning.md#issue-placement-and-deferral."
 )
+GH_WATCH_REASON = (
+    "Refused: `gh run watch` / `gh pr watch` / `gh pr checks --watch` waits on "
+    "GitHub outside this repo's CI waiter. Wait on CI in the background with "
+    "`python3 tools/ci.py` (`wait --run RUN`, `ready --wait`, `request --wait`, "
+    "`queue-wait`); see docs/team.md#background-jobs."
+)
+STATUS_POLL_REASON = (
+    "Refused: `manage_task(status)` polls a background task instead of waiting "
+    "reactively. Register the task ID with `t3_background_wait` and end your "
+    "turn; Antigravity notifies you automatically when it finishes. Set "
+    "`NotificationTimeoutSeconds` at launch for a hang notice (one status check "
+    "is allowed after a timeout notice), inspect the task log path returned at "
+    'launch, or stop the task with `manage_task(Action="kill")`; see '
+    "docs/team.md#background-jobs."
+)
+SCHEDULE_REASON = (
+    "Refused: `schedule` timers must not be used to poll background tasks or "
+    "CI. Background tasks wake you automatically when they finish; pass the "
+    "task ID to `t3_background_wait` and end your turn (set "
+    "`NotificationTimeoutSeconds` on `run_command` for a hang notice); see "
+    "docs/team.md#background-jobs."
+)
+WATCH_PR_REASON = (
+    "Refused: never call `watch_pull_request` (it drops wakes on this host, "
+    "#710). Wait on CI and merges in the background with `python3 tools/ci.py` "
+    "(`ready --wait`, `request --wait`, `wait`, `queue-wait`); see AGENTS.md "
+    "and docs/team.md#background-jobs."
+)
+AGY_REASON = (
+    "Refused: this command stops processes by a name pattern, which also stops "
+    "other agents' jobs on this host. Stop your own job by the task ID its "
+    'start returned (`manage_task(Action="kill")`) or by the process ID you '
+    "started (`kill PID`); see docs/team.md#background-jobs."
+)
+AGY_WAIT_REASON = (
+    "Refused: this call waits in the foreground (`sleep` or `read -t` in a "
+    "loop or for more than 5 s in all, or `tail --pid`), which holds your turn "
+    "open while you only wait: an implementer then counts as active (ADR 0049) "
+    "and reads the result late. Start long commands with `WaitMsBeforeAsync: "
+    "500`, pass the returned task ID to `t3_background_wait`, and end your "
+    "turn; Antigravity wakes you the moment it exits. See "
+    "docs/team.md#background-jobs."
+)
+STILL_RUNNING_NOTICE = "Background command is still running"
+# Antigravity `WaitMsBeforeAsync` at or below this value signals background intent.
+AGY_BACKGROUND_WAIT_MS = 500
 # A line of the closing comment, as a word or a here-document gives it.
 OWED_LINE = re.compile(r"(?m)^[ \t]*Owed:")
 # Sleeps of at most this many seconds in all, outside a loop, pass.
@@ -748,9 +806,28 @@ def refusal(commands: list[Command], outer: Set[str] = frozenset()) -> str | Non
             return SEARCH_REASON
         if (closed := closes_unowed(command, invocation)) is not None:
             return CLOSE_REASON.format(issue=closed)
+        if watches_gh(invocation):
+            return GH_WATCH_REASON
         names, by_name = variables_set(commands, n, held)
         held = held | names if by_name else held - names
     return None
+
+
+GH_CHECKS = Grammar("iR", frozenset({"--interval", "--repo", "--jq", "--template"}))
+
+
+def watches_gh(invocation: Invocation) -> bool:
+    """Whether a `gh` command polls CI (`gh run watch`, `gh pr watch`, or
+    `gh pr checks --watch` / `-w`)."""
+    if invocation.name != "gh" or len(invocation.args) < 2:
+        return False
+    group, action = invocation.args[0], invocation.args[1]
+    if (group, action) in (("run", "watch"), ("pr", "watch")):
+        return True
+    if (group, action) != ("pr", "checks"):
+        return False
+    options, _ = parse(invocation.args[2:], GH_CHECKS)
+    return any(name in ("-w", "--watch") for name, _ in options)
 
 
 def comment_texts(command: Command, args: list[str]) -> Iterator[str]:
@@ -879,12 +956,111 @@ def check(command: str, background: bool = False) -> str | None:
     return WAIT_REASON if in_loop or seconds > WAIT_ALLOWED else None
 
 
-def main() -> int:
+def _timeout_notice_delta(line: str, task_id: str, status_header: str) -> bool | None:
+    """`True` when `line` records a timeout notice for `task_id`, `False` when
+    it records a completed status check, `None` otherwise."""
+    if task_id not in line:
+        return None
     try:
-        event = json.load(sys.stdin)
-    except (ValueError, OSError):
-        return 0
-    if not isinstance(event, dict) or event.get("tool_name") != "Bash":
+        record = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(record, dict) or not isinstance(record.get("content"), str):
+        return None
+    kind, content = record.get("type"), record["content"]
+    if kind == "SYSTEM_MESSAGE" and STILL_RUNNING_NOTICE in content:
+        return True
+    if (
+        kind == "GENERIC"
+        and record.get("status") == "DONE"
+        and status_header in content
+    ):
+        return False
+    return None
+
+
+def _unconsumed_timeout_notice(transcript_path: object, task_id: str) -> bool:
+    """Whether `transcript_path` has a `NotificationTimeoutSeconds` "still
+    running" notice for `task_id` not yet followed by a completed status check."""
+    if not task_id or not isinstance(transcript_path, str):
+        return False
+    if not os.path.isfile(transcript_path):
+        return False
+    status_header = f"Task: {task_id}\nStatus:"
+    pending = False
+    try:
+        with open(transcript_path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                delta = _timeout_notice_delta(line, task_id, status_header)
+                if delta is not None:
+                    pending = delta
+    except OSError:
+        return False
+    return pending
+
+
+def _check_agy_run_command(args: dict[str, object]) -> str | None:
+    command = args.get("CommandLine")
+    if not isinstance(command, str):
+        return None
+    wait_ms = args.get("WaitMsBeforeAsync")
+    background = args.get("IsDaemon") is True or (
+        isinstance(wait_ms, (int, float))
+        and not isinstance(wait_ms, bool)
+        and wait_ms <= AGY_BACKGROUND_WAIT_MS
+    )
+    reason = check(command, background)
+    return {REASON: AGY_REASON, WAIT_REASON: AGY_WAIT_REASON}.get(reason or "", reason)
+
+
+def _check_agy_manage_task(
+    args: dict[str, object], transcript_path: object
+) -> str | None:
+    if args.get("Action") != "status":
+        return None
+    task_id = str(args.get("TaskId") or "")
+    if _unconsumed_timeout_notice(transcript_path, task_id):
+        return None
+    return STATUS_POLL_REASON
+
+
+def _check_agy_schedule(args: dict[str, object]) -> str | None:
+    is_standing_cron = (
+        bool(args.get("CronExpression"))
+        and args.get("IsDaemon") is True
+        and not args.get("DurationSeconds")
+    )
+    return None if is_standing_cron else SCHEDULE_REASON
+
+
+def check_antigravity(event: dict[str, object]) -> str | None:
+    """The refusal reason for an Antigravity PreToolUse event, or None to allow."""
+    tool_call = event.get("toolCall")
+    if not isinstance(tool_call, dict):
+        return None
+    name, args = tool_call.get("name"), tool_call.get("args")
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return None
+    if name == "run_command":
+        return _check_agy_run_command(args)
+    if name == "manage_task":
+        return _check_agy_manage_task(args, event.get("transcriptPath"))
+    if name == "schedule":
+        return _check_agy_schedule(args)
+    is_watch_pr = name.endswith("watch_pull_request") or (
+        name == "mcp_t3-code_tool_call" and args.get("name") == "watch_pull_request"
+    )
+    return WATCH_PR_REASON if is_watch_pr else None
+
+
+def is_antigravity_event(event: dict[str, object]) -> bool:
+    return event.get("hookEventName") == "PreToolUse" or (
+        "toolCall" in event and "tool_name" not in event
+    )
+
+
+def _run_claude(event: dict[str, object]) -> int:
+    if event.get("tool_name") != "Bash":
         return 0
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict):
@@ -896,6 +1072,25 @@ def main() -> int:
         return 0
     print(reason, file=sys.stderr)
     return 2
+
+
+def main() -> int:
+    try:
+        event = json.load(sys.stdin)
+    except (ValueError, OSError):
+        return 0
+    if not isinstance(event, dict):
+        return 0
+    if is_antigravity_event(event):
+        reason = check_antigravity(event)
+        reply = (
+            {"decision": "allow"}
+            if reason is None
+            else {"decision": "deny", "reason": reason}
+        )
+        print(json.dumps(reply))
+        return 0
+    return _run_claude(event)
 
 
 if __name__ == "__main__":

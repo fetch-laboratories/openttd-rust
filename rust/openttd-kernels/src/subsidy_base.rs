@@ -20,6 +20,7 @@
 use crate::cargo_type::CargoType;
 use crate::company_type::CompanyID;
 use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::source_type::Source;
 use crate::subsidy_type::SubsidyID;
 
@@ -70,9 +71,14 @@ impl Subsidy {
         }
     }
 
+    /// Shared predicate of `Subsidy::IsAwarded`: tests whether `awarded` names a company.
+    pub(crate) fn is_awarded_company(awarded: CompanyID) -> bool {
+        awarded != CompanyID::Invalid
+    }
+
     /// `Subsidy::IsAwarded`: tests whether this subsidy has been awarded to someone.
     pub(crate) fn is_awarded(&self) -> bool {
-        self.awarded != CompanyID::Invalid
+        Self::is_awarded_company(self.awarded)
     }
 }
 
@@ -86,6 +92,37 @@ pub(crate) static SUBSIDY_POOL: RecordPool<Subsidy> = RecordPool::new();
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_subsidy_pool() -> *mut PoolCore {
     SUBSIDY_POOL.core()
+}
+
+/// `Subsidy::Iterate()`: every subsidy in ascending index order.
+pub fn iterate_subsidies() -> impl Iterator<Item = SubsidyRef> {
+    SUBSIDY_POOL.iter().map(SubsidyRef)
+}
+
+/// A live [`Subsidy`], read in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubsidyRef(pub(crate) *mut Subsidy);
+
+impl SubsidyRef {
+    record_accessors! {
+        self => self.0;
+        /// Cargo type involved in this subsidy, `INVALID_CARGO` for invalid subsidy.
+        @public get cargo_type: CargoType;
+        /// Remaining months when this subsidy is valid.
+        @public get remaining: u16;
+        /// Subsidy is awarded to this company; `CompanyID::Invalid` if not awarded.
+        @public get awarded: CompanyID;
+        /// Source of subsidised path.
+        @public get src: Source;
+        /// Destination of subsidised path.
+        @public get dst: Source;
+    }
+
+    /// `Subsidy::IsAwarded`: tests whether this subsidy has been awarded to someone.
+    #[must_use]
+    pub fn is_awarded(self) -> bool {
+        Subsidy::is_awarded_company(self.awarded())
+    }
 }
 
 #[cfg(test)]

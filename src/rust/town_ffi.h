@@ -28,7 +28,6 @@ struct OpenTTDTownCommandServices;
 
 extern "C" {
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-uint16_t openttd_rust_town_climate_mask(uint8_t);
 RustPoolCore *openttd_rust_town_pool();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();

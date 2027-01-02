@@ -412,6 +412,140 @@ class BaseUpdateTests(unittest.TestCase):
         self.merge(resolved={path: f"{a}{b}{c}"})
         self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
 
+    def test_phase6_shared_lists_pass_on_clean_row_merges_and_fail_on_edits(
+        self,
+    ) -> None:
+        cases = {
+            "kept-fixture-exports delete": (
+                "tools/kept-fixture-exports.txt",
+                "# h\na | x.cpp | #736\nb | x.cpp | #736\nc | x.cpp | #736\n",
+                "# h\nb | x.cpp | #736\nc | x.cpp | #736\n",
+                "# h\na | x.cpp | #736\nc | x.cpp | #736\n",
+                "# h\nc | x.cpp | #736\n",
+                base_update.BOTH_SIDES,
+            ),
+            "kept-fixture-exports both retag same row": (
+                "tools/kept-fixture-exports.txt",
+                "# h\na | x.cpp | #736\n",
+                "# h\na | x.cpp | #1774\n",
+                "# h\na | x.cpp | #1775\n",
+                "# h\na | x.cpp | #1775\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "memory-check swapped tail add": (
+                "tools/simulation/memory-check.txt",
+                "# h\ns1\n",
+                "# h\ns1\ns2\n",
+                "# h\ns1\ns3\n",
+                "# h\ns1\ns2\ns3\n",
+                base_update.BOTH_SIDES,
+            ),
+            "cmake add_files delete": (
+                "src/table/CMakeLists.txt",
+                "add_files(\n    a.h\n    b.h\n    c.h\n)\n",
+                "add_files(\n    b.h\n    c.h\n)\n",
+                "add_files(\n    a.h\n    c.h\n)\n",
+                "add_files(\n    c.h\n)\n",
+                base_update.BOTH_SIDES,
+            ),
+            "cmake logic edit needs review": (
+                "src/CMakeLists.txt",
+                "if(A)\n    set(X 1)\nendif()\n",
+                "if(A)\n    set(X 2)\nendif()\n",
+                "if(A)\n    set(X 3)\nendif()\n",
+                "if(A)\n    set(X 2)\nendif()\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "ffi header disjoint delete": (
+                "src/rust/sample_ffi.h",
+                'extern "C" {\nvoid fn_a();\nvoid fn_b();\nvoid fn_c();\n}\n',
+                'extern "C" {\nvoid fn_b();\nvoid fn_c();\n}\n',
+                'extern "C" {\nvoid fn_a();\nvoid fn_c();\n}\n',
+                'extern "C" {\nvoid fn_c();\n}\n',
+                base_update.BOTH_SIDES,
+            ),
+            "ffi header inline body needs review": (
+                "src/rust/sample_ffi.h",
+                "inline int f() { return 0; }\n",
+                "inline int f() { return 1; }\n",
+                "inline int f() { return 2; }\n",
+                "inline int f() { return 1; }\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "ffi header return inside inline body needs review": (
+                "src/rust/sample_ffi.h",
+                "inline int f(int x) {\n    return old_fn(x);\n}\n",
+                "inline int f(int x) {\n    return new_a(x);\n}\n",
+                "inline int f(int x) {\n    return new_b(x);\n}\n",
+                "inline int f(int x) {\n    return new_a(x);\n    return new_b(x);\n}\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "ffi header doc comment before inline body needs review": (
+                "src/rust/sample_ffi.h",
+                "/// doc\ninline bool f() { return true; }\nuint8_t f_abi();\n",
+                "/// doc\ninline bool f() { return false; }\nuint8_t f_abi();\n",
+                "/// doc\ninline bool f() { return true; }\nuint8_t g_abi();\n",
+                "/// doc\ninline bool f() { return false; }\nuint8_t f_abi();\nuint8_t g_abi();\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "ffi header multiline doc comment before conflict needs review": (
+                "src/rust/sample_ffi.h",
+                "/**\n * doc\n */\nvoid fn_a();\n",
+                "/**\n * doc\n */\nvoid fn_b();\nvoid fn_a();\n",
+                "/**\n * doc\n */\nvoid fn_c();\nvoid fn_a();\n",
+                "/**\n * doc\n */\nvoid fn_b();\nvoid fn_c();\nvoid fn_a();\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "gui.py Script fields swapped add": (
+                "tools/simulation/gui.py",
+                "class Script:\n    # a\n    a: bool = False\n",
+                "class Script:\n    # a\n    a: bool = False\n    # b\n    b: bool = False\n",
+                "class Script:\n    # a\n    a: bool = False\n    # c\n    c: bool = False\n",
+                "class Script:\n    # a\n    a: bool = False\n    # b\n    b: bool = False\n    # c\n    c: bool = False\n",
+                base_update.BOTH_SIDES,
+            ),
+            "gui.py Script multiline field default_factory": (
+                "tools/simulation/gui.py",
+                "class Script:\n    a: bool = False\n",
+                "class Script:\n    a: bool = False\n    b: dict = field(\n        default_factory=dict\n    )\n",
+                "class Script:\n    a: bool = False\n    c: bool = True\n",
+                "class Script:\n    a: bool = False\n    b: dict = field(\n        default_factory=dict\n    )\n    c: bool = True\n",
+                base_update.BOTH_SIDES,
+            ),
+            "gui.py function parameter conflict outside Script needs review": (
+                "tools/simulation/gui.py",
+                "def helper(\n    x: int,\n):\n    pass\n",
+                "def helper(\n    x: int,\n    company: int, names: str | None = None\n):\n    pass\n",
+                "def helper(\n    x: int,\n    flag: bool = False\n):\n    pass\n",
+                "def helper(\n    x: int,\n    company: int, names: str | None = None\n    flag: bool = False\n):\n    pass\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "gui.py local annotated variable outside Script needs review": (
+                "tools/simulation/gui.py",
+                "def helper():\n    x: bool = False\n",
+                "def helper():\n    x: bool = False\n    y: bool = False\n",
+                "def helper():\n    x: bool = False\n    z: bool = False\n",
+                "def helper():\n    x: bool = False\n    y: bool = False\n    z: bool = False\n",
+                base_update.NEEDS_REVIEW,
+            ),
+            "gui.py code needs review": (
+                "tools/simulation/gui.py",
+                "def run():\n    step_a()\n",
+                "def run():\n    step_a()\n    step_b()\n",
+                "def run():\n    step_a()\n    step_c()\n",
+                "def run():\n    step_a()\n    step_b()\n    step_c()\n",
+                base_update.NEEDS_REVIEW,
+            ),
+        }
+        begin = self.git("rev-parse", "HEAD")
+        for name, (path, start, base, main, resolved, expected) in cases.items():
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", begin)
+                self.git("branch", "-f", "base", begin)
+                self.list_conflict(path, start, base, main)
+                self.merge(resolved={path: resolved})
+                self.assertEqual(self.classify().classification, expected)
+
     def test_relative_diff_config_and_a_subdirectory_keep_root_paths(self) -> None:
         self.conflict("tools/x.py")
         self.merge(resolved={"tools/x.py": "a\nMERGED\nc\n"})

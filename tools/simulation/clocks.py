@@ -92,6 +92,65 @@ def policy_cases(target: Path, label: str, policy: str, env: dict[str, str]) -> 
                 )
 
 
+def _compile_native_probe(
+    toolchain: list[str],
+    defines: tuple[str, ...],
+    label: str,
+    target: Path,
+    env: dict[str, str],
+) -> None:
+    """Compile each clock probe TU with `-c` so ccache caches them, then link (#1798)."""
+    import probe
+
+    source = dict(probe.LABELS)[label]
+    common = [
+        *toolchain,
+        "-std=c++20",
+        # The probes observe subscription and exception semantics and each
+        # policy's assertions, none of which needs optimized code, and
+        # they compile much faster without it.
+        "-O0",
+        *defines,
+        # `src/error.cpp`'s `FatalError` formats with fmt, which the probe
+        # compiles header-only, as the comparison tools do.
+        "-DFMT_HEADER_ONLY",
+        "-I" + str(source / "src"),
+        "-I" + str(ROOT / "build-rust/generated-abi"),
+        "-I" + str(ROOT / "src/rust"),
+        "-I" + str(target),
+    ]
+    rust_define = ["-DWITH_RUST"] if label == "candidate" else []
+    objects = []
+    for unit, path in (
+        ("clocks-native", ROOT / "tools/simulation/clocks-native.cpp"),
+        ("error", source / "src/error.cpp"),
+    ):
+        obj = target / f"{unit}.o"
+        probe.compile(
+            [*common, *rust_define, "-c", str(path), "-o", str(obj)],
+            target / f"{unit}.log",
+            env,
+        )
+        objects.append(str(obj))
+    if probe.RUN:
+        probe.compile(
+            [
+                *toolchain,
+                *objects,
+                *(
+                    probe.rust(define=False, test_support=True)
+                    if label == "candidate"
+                    else []
+                ),
+                "-pthread",
+                "-o",
+                str(target / "probe"),
+            ],
+            target / "build.log",
+            env,
+        )
+
+
 def build_native_probes(
     folder: Path, env: dict[str, str], original_alone: bool = False
 ) -> Iterator[tuple[str, str, Path]]:
@@ -120,7 +179,6 @@ def build_native_probes(
                         source / f"src/timer/timer_game_{clock.lower()}.cpp"
                     ).read_text()
                     for prefix, function in (
-                        (f"TimerGame{clock}::YearMonthDay ", "ConvertDateToYMD"),
                         (f"TimerGame{clock}::Date ", "ConvertYMDToDate"),
                     ):
                         bodies.append(
@@ -142,33 +200,7 @@ def build_native_probes(
                     )
                     bodies.append(text[text.index(start) :])
             (target / "clock-bodies.inc").write_text("\n".join(bodies))
-            command = [
-                *toolchain,
-                "-std=c++20",
-                # The probes observe subscription and exception semantics and each
-                # policy's assertions, none of which needs optimized code, and
-                # they compile much faster without it.
-                "-O0",
-                *defines,
-                # `src/error.cpp`'s `FatalError` formats with fmt, which the probe
-                # compiles header-only, as the comparison tools do.
-                "-DFMT_HEADER_ONLY",
-                "-I" + str(source / "src"),
-                "-I" + str(ROOT / "build-rust/generated-abi"),
-                "-I" + str(ROOT / "src/rust"),
-                "-I" + str(target),
-                str(ROOT / "tools/simulation/clocks-native.cpp"),
-                str(source / "src/error.cpp"),
-                "-pthread",
-                "-o",
-                str(target / "probe"),
-            ]
-            probe.compile(
-                command
-                + (probe.rust(test_support=True) if label == "candidate" else []),
-                target / "build.log",
-                env,
-            )
+            _compile_native_probe(toolchain, defines, label, target, env)
             yield label, policy, target
 
 

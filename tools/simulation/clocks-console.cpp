@@ -65,7 +65,7 @@ static bool ClocksScenario(std::span<std::string_view> args)
 	for (int year : {0, 1900, 2000}) {
 		FixtureCalendarSetDate(C::ConvertYMDToDate(C::Year{year}, 1, 28), 73);
 		FixtureClockElapsed<C>();
-		auto ymd = C::ConvertDateToYMD(C::date);
+		auto ymd = FixtureCalendarDateToYMD(C::date);
 		bool leap = year != 1900;
 		Check("leap-century", ymd.year == year && ymd.month == (leap ? 1 : 2) && ymd.day == (leap ? 29 : 1));
 	}
@@ -78,7 +78,7 @@ static bool ClocksScenario(std::span<std::string_view> args)
 	_settings_game.economy.timekeeping_units = TKU_WALLCLOCK;
 	FixtureEconomySetDate(E::ConvertYMDToDate(E::Year{2000}, 0, 30), 73);
 	FixtureClockElapsed<E>();
-	auto ymd = E::ConvertDateToYMD(E::date);
+	auto ymd = FixtureEconomyDateToYMD(E::date);
 	Check("wallclock-month", ymd.year == 2000 && ymd.month == 1 && ymd.day == 1);
 	MaxEconomy(false); MaxEconomy(true);
 	_settings_game.economy.timekeeping_units = TKU_CALENDAR;
