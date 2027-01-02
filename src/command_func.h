@@ -31,11 +31,6 @@ static const CommandCost CMD_ERROR = CommandCost(INVALID_STRING_ID);
 void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data);
 uint8_t GetNetworkCallbackIndex(CommandCallback *callback);
 
-bool IsValidCommand(Commands cmd);
-CommandFlags GetCommandFlags(Commands cmd);
-uint8_t GetCommandType(Commands cmd) noexcept;
-std::string_view GetCommandName(Commands cmd);
-
 template <Commands Tcmd>
 constexpr CommandFlags GetCommandFlags()
 {

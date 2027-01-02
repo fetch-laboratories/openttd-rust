@@ -13,7 +13,7 @@ use crate::bridge::{MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_spec};
 use crate::bridge_type::BridgeType;
 use crate::command::{PostedCommand, with_costs};
 use crate::command_func::command_flags_to_dc_flags;
-use crate::command_type::{CommandFlags, Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
 use crate::company::price;
 use crate::direction_func::reverse_diag_dir;
 use crate::economy_type::Price;
@@ -141,7 +141,7 @@ pub fn list_buildable_bridges(
     bridge_len: u32,
 ) -> Option<GUIList<BuildBridgeData>> {
     let s = crate::command_post::command();
-    let cmd_flags = CommandFlags::from_base((s.command_flags)(CmdBuildBridge::CMD.to_underlying()));
+    let cmd_flags = crate::command_table::get_command_flags(CmdBuildBridge::CMD);
     let flags = command_flags_to_dc_flags(cmd_flags).set(DoCommandFlag::QueryCost);
 
     /* only query bridge building possibility once, result is the same for all bridges!

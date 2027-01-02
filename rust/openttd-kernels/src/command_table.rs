@@ -1,24 +1,29 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The table of every command in the order of `CMD_*`: `command.cpp`'s
-//! `MakeCommandsFromTraits` and `network_command.cpp`'s `MakeDispatchTable`, for a caller that
-//! has the command as a number and its arguments as bytes, namely the network's queue and the
-//! native `Command<cmd>`. A command's flags, type and name stay in the native traits, read
-//! through [`crate::services::CommandServices`].
+//! `MakeCommandsFromTraits` (`_command_proc_table`, `IsValidCommand`, `GetCommandFlags`,
+//! `GetCommandName`, `GetCommandType`) and `network_command.cpp`'s `MakeDispatchTable`, for
+//! runtime trait queries and for callers that have a command as a number and its arguments as
+//! bytes, namely the network's queue and the native `Command<cmd>`.
 
 use crate::command::{CommandPosting, Posting};
-use crate::command_type::Commands;
+use crate::command_type::{CommandFlag, CommandFlags, CommandType, Commands};
 use crate::endian_buffer::{CommandResults, EndianBufferReader, PackCommand, UnpackCommand};
+use crate::services_assert::native_assert;
 use crate::strings_type::EncodedStr;
 
 /// What [`Entry::unpack`] calls with a command.
 type Visitor<'a> = &'a mut dyn FnMut(&mut dyn CommandPosting);
 
-/// One command.
+/// One command (`CommandInfo` of `command.cpp` plus its unpack dispatch).
 pub(crate) struct Entry {
     /// The command.
     cmd: Commands,
-    /// `CommandFlag::Location`: the command has implicit location argument.
-    pub(crate) location: bool,
+    /// A human readable name for the procedure.
+    pub(crate) name: &'static str,
+    /// The (command) flags that apply to this command.
+    pub(crate) flags: CommandFlags,
+    /// The type of command.
+    pub(crate) r#type: CommandType,
     /// The original types of `CommandTraits<cmd>::Args`.
     pub(crate) args: &'static [&'static str],
     /// The original types of `CommandTraits<cmd>::RetTypes`.
@@ -35,171 +40,933 @@ impl Entry {
     }
 }
 
-/// The [`Entry`] of each argument struct.
+/// Build a [`CommandFlags`] bitset from its elements at compile time.
+const fn cmd_flags(flags: &[CommandFlag]) -> CommandFlags {
+    let mut set = CommandFlags::EMPTY;
+    let mut i = 0;
+    while i < flags.len() {
+        set = set.set(flags[i]);
+        i += 1;
+    }
+    set
+}
+
+/// The [`Entry`] of each command row.
 macro_rules! entries {
-    ($($args:ty,)+) => {
-        [$(Entry {
-            cmd: <$args as PackCommand>::CMD,
-            location: <$args as PackCommand>::LOCATION,
-            args: <$args as UnpackCommand<'_>>::TYPES,
-            results: <<$args as PackCommand>::Results as CommandResults>::TYPES,
-            visit: |data, visit| {
-                let args = <$args as UnpackCommand<'_>>::unpack(&mut EndianBufferReader::new(data));
-                visit(&mut Posting::new(args));
-            },
+    ($(($args:ty, $name:literal, $flags:expr, $type:expr),)+) => {
+        [$({
+            const FLAGS: CommandFlags = cmd_flags($flags);
+            const {
+                assert!(FLAGS.test(CommandFlag::Location) == <$args as PackCommand>::LOCATION);
+            }
+            Entry {
+                cmd: <$args as PackCommand>::CMD,
+                name: $name,
+                flags: FLAGS,
+                r#type: $type,
+                args: <$args as UnpackCommand<'_>>::TYPES,
+                results: <<$args as PackCommand>::Results as CommandResults>::TYPES,
+                visit: |data, visit| {
+                    let args = <$args as UnpackCommand<'_>>::unpack(&mut EndianBufferReader::new(data));
+                    visit(&mut Posting::new(args));
+                },
+            }
         }),+]
     };
 }
 
-/// Hands every command's argument struct, in the order of `CMD_*`, to the macro `$with`.
+/// Hands every command's argument struct and runtime traits, in the order of `CMD_*`, to `$with`.
 macro_rules! every_command {
     ($with:ident) => {
         $with![
-            crate::rail_cmd::CmdBuildRailroadTrack,
-            crate::rail_cmd::CmdRemoveRailroadTrack,
-            crate::rail_cmd::CmdBuildSingleRail,
-            crate::rail_cmd::CmdRemoveSingleRail,
-            crate::landscape_cmd::CmdLandscapeClear,
-            crate::tunnelbridge_cmd::CmdBuildBridge,
-            crate::station_cmd::CmdBuildRailStation,
-            crate::rail_cmd::CmdBuildTrainDepot,
-            crate::rail_cmd::CmdBuildSingleSignal,
-            crate::rail_cmd::CmdRemoveSingleSignal,
-            crate::landscape_cmd::CmdTerraformLand,
-            crate::objects::CmdBuildObject,
-            crate::objects::CmdBuildObjectArea,
-            crate::tunnelbridge_cmd::CmdBuildTunnel,
-            crate::station_cmd::CmdRemoveFromRailStation,
-            crate::rail_cmd::CmdConvertRail,
-            crate::station_cmd::waypoint::CmdBuildRailWaypoint,
-            crate::station_cmd::waypoint::CmdRenameWaypoint<&[u8]>,
-            crate::station_cmd::waypoint::CmdMoveWaypointName,
-            crate::station_cmd::CmdRemoveFromRailWaypoint,
-            crate::station_cmd::waypoint::CmdBuildRoadWaypoint,
-            crate::station_cmd::CmdRemoveFromRoadWaypoint,
-            crate::station_cmd::CmdBuildRoadStop,
-            crate::station_cmd::CmdRemoveRoadStop,
-            crate::road_cmd::CmdBuildLongRoad,
-            crate::road_cmd::CmdRemoveLongRoad,
-            crate::road_cmd::CmdBuildRoad,
-            crate::road_cmd::CmdBuildRoadDepot,
-            crate::road_cmd::CmdConvertRoad,
-            crate::station_cmd::CmdBuildAirport,
-            crate::station_cmd::CmdBuildDock,
-            crate::water_cmd::CmdBuildShipDepot,
-            crate::station_cmd::waypoint::CmdBuildBuoy,
-            crate::trees::CmdPlantTree,
-            crate::vehicle_transactions::build::CmdBuildVehicle,
-            crate::vehicle_transactions::CmdSellVehicle,
-            crate::vehicle_transactions::refit::CmdRefitVehicle,
-            crate::vehicle_transactions::mass::CmdSendVehicleToDepot,
-            crate::engine::CmdSetVehicleVisibility,
-            crate::vehicle_transactions::rail::CmdMoveRailVehicle,
-            crate::train::CmdForceTrainProceed,
-            crate::train::CmdReverseTrainDirection,
-            crate::orders::CmdClearOrderBackup,
-            crate::orders::CmdModifyOrder,
-            crate::orders::CmdSkipToOrder,
-            crate::orders::CmdDeleteOrder,
-            crate::orders::CmdInsertOrder,
-            crate::vehicle_transactions::CmdChangeServiceInt,
-            crate::industry::transaction::CmdBuildIndustry,
-            crate::industry::commands::CmdIndustrySetFlags,
-            crate::industry::commands::CmdIndustrySetExclusivity,
-            crate::industry::commands::CmdIndustrySetText<EncodedStr<'_>>,
-            crate::industry::commands::CmdIndustrySetProduction<EncodedStr<'_>>,
-            crate::company_identity::CmdSetCompanyManagerFace,
-            crate::company_identity::CmdSetCompanyColour,
-            crate::company::CmdIncreaseLoan,
-            crate::company::CmdDecreaseLoan,
-            crate::company::CmdSetCompanyMaxLoan,
-            crate::engine::CmdWantEnginePreview,
-            crate::engine::CmdEngineCtrl,
-            crate::vehicle_transactions::CmdRenameVehicle<&[u8]>,
-            crate::engine::CmdRenameEngine<'_>,
-            crate::company_identity::CmdRenameCompany<'_>,
-            crate::company_identity::CmdRenamePresident<'_>,
-            crate::station_cmd::CmdRenameStation<&[u8]>,
-            crate::station_cmd::CmdMoveStationName,
-            crate::depot_cmd::CmdRenameDepot<&[u8]>,
-            crate::signs_cmd::CmdPlaceSign<&[u8]>,
-            crate::signs_cmd::CmdRenameSign<&[u8]>,
-            crate::signs_cmd::CmdMoveSign,
-            crate::road::CmdTurnRoadVeh,
-            crate::session::CmdPause,
-            crate::company::CmdBuyCompany,
-            crate::town::founding::CmdFoundTown<&[u8]>,
-            crate::town::founding::CmdRenameTown<&[u8]>,
-            crate::town::commands::CmdDoTownAction,
-            crate::town::commands::CmdTownCargoGoal,
-            crate::town::commands::CmdTownGrowthRate,
-            crate::town::commands::CmdTownRating,
-            crate::town::commands::CmdTownSetText<EncodedStr<'_>>,
-            crate::town::commands::CmdExpandTown,
-            crate::town::commands::CmdDeleteTown,
-            crate::town::house::CmdPlaceHouse,
-            crate::orders::CmdOrderRefit,
-            crate::orders::CmdCloneOrder,
-            crate::landscape_cmd::CmdClearArea,
-            crate::misc_cmd::CmdMoneyCheat,
-            crate::company::CmdChangeBankBalance,
-            crate::water_cmd::CmdBuildCanal,
-            crate::subsidy::CmdCreateSubsidy,
-            crate::company::CmdCompanyCtrl,
-            crate::company::CmdCompanyAllowListCtrl<&[u8]>,
-            crate::news_cmd::CmdCustomNewsItem<'_>,
-            crate::objectives::CmdCreateGoal<EncodedStr<'_>>,
-            crate::objectives::CmdRemoveGoal,
-            crate::objectives::CmdSetGoalDestination,
-            crate::objectives::CmdSetGoalText<EncodedStr<'_>>,
-            crate::objectives::CmdSetGoalProgress<EncodedStr<'_>>,
-            crate::objectives::CmdSetGoalCompleted,
-            crate::objectives::CmdGoalQuestion<EncodedStr<'_>>,
-            crate::objectives::CmdGoalQuestionAnswer,
-            crate::objectives::CmdCreateStoryPage<EncodedStr<'_>>,
-            crate::objectives::CmdCreateStoryPageElement<EncodedStr<'_>>,
-            crate::objectives::CmdUpdateStoryPageElement<EncodedStr<'_>>,
-            crate::objectives::CmdSetStoryPageTitle<EncodedStr<'_>>,
-            crate::objectives::CmdSetStoryPageDate,
-            crate::objectives::CmdShowStoryPage,
-            crate::objectives::CmdRemoveStoryPage,
-            crate::objectives::CmdRemoveStoryPageElement,
-            crate::viewport_cmd::CmdScrollViewport,
-            crate::objectives::CmdStoryPageButton,
-            crate::landscape_cmd::CmdLevelLand,
-            crate::water_cmd::CmdBuildLock,
-            crate::rail_cmd::CmdBuildSignalTrack,
-            crate::rail_cmd::CmdRemoveSignalTrack,
-            crate::company::CmdGiveMoney,
-            crate::settings_table::CmdChangeSetting<&[u8]>,
-            crate::settings_table::CmdChangeCompanySetting<&[u8]>,
-            crate::fleet::transactions::CmdSetAutoReplace,
-            crate::vehicle_transactions::clone::CmdCloneVehicle,
-            crate::vehicle_transactions::CmdStartStopVehicle,
-            crate::vehicle_transactions::mass::CmdMassStartStopVehicle,
-            crate::fleet::transactions::CmdAutoreplaceVehicle,
-            crate::vehicle_transactions::mass::CmdDepotSellAllVehicles,
-            crate::vehicle_transactions::mass::CmdDepotMassAutoReplace,
-            crate::fleet::CmdCreateGroup,
-            crate::fleet::CmdDeleteGroup,
-            crate::fleet::CmdAlterGroup<'_>,
-            crate::fleet::CmdAddVehicleGroup,
-            crate::fleet::CmdAddSharedVehicleGroup,
-            crate::fleet::CmdRemoveAllVehiclesGroup,
-            crate::fleet::CmdSetGroupFlag,
-            crate::fleet::CmdSetGroupLivery,
-            crate::orders::CmdMoveOrder,
-            crate::orders::CmdChangeTimetable,
-            crate::orders::CmdBulkChangeTimetable,
-            crate::orders::CmdSetVehicleOnTime,
-            crate::orders::CmdAutofillTimetable,
-            crate::orders::CmdSetTimetableStart,
-            crate::station_cmd::CmdOpenCloseAirport,
-            crate::objectives::CmdCreateLeagueTable<EncodedStr<'_>>,
-            crate::objectives::CmdCreateLeagueTableElement<EncodedStr<'_>>,
-            crate::objectives::CmdUpdateLeagueTableElementData<EncodedStr<'_>>,
-            crate::objectives::CmdUpdateLeagueTableElementScore<EncodedStr<'_>>,
-            crate::objectives::CmdRemoveLeagueTableElement,
+            (
+                crate::rail_cmd::CmdBuildRailroadTrack,
+                "CmdBuildRailroadTrack",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdRemoveRailroadTrack,
+                "CmdRemoveRailroadTrack",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdBuildSingleRail,
+                "CmdBuildSingleRail",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdRemoveSingleRail,
+                "CmdRemoveSingleRail",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::landscape_cmd::CmdLandscapeClear,
+                "CmdLandscapeClear",
+                &[CommandFlag::Deity],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::tunnelbridge_cmd::CmdBuildBridge,
+                "CmdBuildBridge",
+                &[CommandFlag::Deity, CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdBuildRailStation,
+                "CmdBuildRailStation",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdBuildTrainDepot,
+                "CmdBuildTrainDepot",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdBuildSingleSignal,
+                "CmdBuildSingleSignal",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdRemoveSingleSignal,
+                "CmdRemoveSingleSignal",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::landscape_cmd::CmdTerraformLand,
+                "CmdTerraformLand",
+                &[CommandFlag::AllTiles, CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::objects::CmdBuildObject,
+                "CmdBuildObject",
+                &[CommandFlag::Deity, CommandFlag::NoWater, CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::objects::CmdBuildObjectArea,
+                "CmdBuildObjectArea",
+                &[
+                    CommandFlag::Deity,
+                    CommandFlag::NoWater,
+                    CommandFlag::NoTest,
+                    CommandFlag::Auto,
+                ],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::tunnelbridge_cmd::CmdBuildTunnel,
+                "CmdBuildTunnel",
+                &[CommandFlag::Deity, CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdRemoveFromRailStation,
+                "CmdRemoveFromRailStation",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdConvertRail,
+                "CmdConvertRail",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::waypoint::CmdBuildRailWaypoint,
+                "CmdBuildRailWaypoint",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::waypoint::CmdRenameWaypoint<&[u8]>,
+                "CmdRenameWaypoint",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::station_cmd::waypoint::CmdMoveWaypointName,
+                "CmdMoveWaypointName",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::station_cmd::CmdRemoveFromRailWaypoint,
+                "CmdRemoveFromRailWaypoint",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::waypoint::CmdBuildRoadWaypoint,
+                "CmdBuildRoadWaypoint",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdRemoveFromRoadWaypoint,
+                "CmdRemoveFromRoadWaypoint",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdBuildRoadStop,
+                "CmdBuildRoadStop",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdRemoveRoadStop,
+                "CmdRemoveRoadStop",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::road_cmd::CmdBuildLongRoad,
+                "CmdBuildLongRoad",
+                &[CommandFlag::Auto, CommandFlag::NoWater, CommandFlag::Deity],
+                CommandType::LandscapeConstruction
+            ),
+            // towns may disallow removing road bits (as they are connected) in test, but in exec they're removed and thus removing is allowed.
+            (
+                crate::road_cmd::CmdRemoveLongRoad,
+                "CmdRemoveLongRoad",
+                &[CommandFlag::Auto, CommandFlag::NoTest],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::road_cmd::CmdBuildRoad,
+                "CmdBuildRoad",
+                &[CommandFlag::Auto, CommandFlag::NoWater, CommandFlag::Deity],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::road_cmd::CmdBuildRoadDepot,
+                "CmdBuildRoadDepot",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::road_cmd::CmdConvertRoad,
+                "CmdConvertRoad",
+                &[],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdBuildAirport,
+                "CmdBuildAirport",
+                &[CommandFlag::Auto, CommandFlag::NoWater],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::CmdBuildDock,
+                "CmdBuildDock",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::water_cmd::CmdBuildShipDepot,
+                "CmdBuildShipDepot",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::station_cmd::waypoint::CmdBuildBuoy,
+                "CmdBuildBuoy",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::trees::CmdPlantTree,
+                "CmdPlantTree",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::vehicle_transactions::build::CmdBuildVehicle,
+                "CmdBuildVehicle",
+                &[CommandFlag::ClientID],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::vehicle_transactions::CmdSellVehicle,
+                "CmdSellVehicle",
+                &[CommandFlag::ClientID, CommandFlag::Location],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::vehicle_transactions::refit::CmdRefitVehicle,
+                "CmdRefitVehicle",
+                &[CommandFlag::Location],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::vehicle_transactions::mass::CmdSendVehicleToDepot,
+                "CmdSendVehicleToDepot",
+                &[],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::engine::CmdSetVehicleVisibility,
+                "CmdSetVehicleVisibility",
+                &[],
+                CommandType::CompanySetting
+            ),
+            (
+                crate::vehicle_transactions::rail::CmdMoveRailVehicle,
+                "CmdMoveRailVehicle",
+                &[CommandFlag::Location],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::train::CmdForceTrainProceed,
+                "CmdForceTrainProceed",
+                &[CommandFlag::Location],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::train::CmdReverseTrainDirection,
+                "CmdReverseTrainDirection",
+                &[CommandFlag::Location],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::orders::CmdClearOrderBackup,
+                "CmdClearOrderBackup",
+                &[CommandFlag::ClientID],
+                CommandType::ServerSetting
+            ),
+            (
+                crate::orders::CmdModifyOrder,
+                "CmdModifyOrder",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdSkipToOrder,
+                "CmdSkipToOrder",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdDeleteOrder,
+                "CmdDeleteOrder",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdInsertOrder,
+                "CmdInsertOrder",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::vehicle_transactions::CmdChangeServiceInt,
+                "CmdChangeServiceInt",
+                &[],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::industry::transaction::CmdBuildIndustry,
+                "CmdBuildIndustry",
+                &[CommandFlag::Deity],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::industry::commands::CmdIndustrySetFlags,
+                "CmdIndustrySetFlags",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::industry::commands::CmdIndustrySetExclusivity,
+                "CmdIndustrySetExclusivity",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::industry::commands::CmdIndustrySetText<EncodedStr<'_>>,
+                "CmdIndustrySetText",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::industry::commands::CmdIndustrySetProduction<EncodedStr<'_>>,
+                "CmdIndustrySetProduction",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::company_identity::CmdSetCompanyManagerFace,
+                "CmdSetCompanyManagerFace",
+                &[],
+                CommandType::CompanySetting
+            ),
+            (
+                crate::company_identity::CmdSetCompanyColour,
+                "CmdSetCompanyColour",
+                &[],
+                CommandType::CompanySetting
+            ),
+            (
+                crate::company::CmdIncreaseLoan,
+                "CmdIncreaseLoan",
+                &[],
+                CommandType::MoneyManagement
+            ),
+            (
+                crate::company::CmdDecreaseLoan,
+                "CmdDecreaseLoan",
+                &[],
+                CommandType::MoneyManagement
+            ),
+            (
+                crate::company::CmdSetCompanyMaxLoan,
+                "CmdSetCompanyMaxLoan",
+                &[CommandFlag::Deity],
+                CommandType::MoneyManagement
+            ),
+            (
+                crate::engine::CmdWantEnginePreview,
+                "CmdWantEnginePreview",
+                &[],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::engine::CmdEngineCtrl,
+                "CmdEngineCtrl",
+                &[CommandFlag::Deity],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::vehicle_transactions::CmdRenameVehicle<&[u8]>,
+                "CmdRenameVehicle",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::engine::CmdRenameEngine<'_>,
+                "CmdRenameEngine",
+                &[CommandFlag::Server],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::company_identity::CmdRenameCompany<'_>,
+                "CmdRenameCompany",
+                &[],
+                CommandType::CompanySetting
+            ),
+            (
+                crate::company_identity::CmdRenamePresident<'_>,
+                "CmdRenamePresident",
+                &[],
+                CommandType::CompanySetting
+            ),
+            (
+                crate::station_cmd::CmdRenameStation<&[u8]>,
+                "CmdRenameStation",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::station_cmd::CmdMoveStationName,
+                "CmdMoveStationName",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::depot_cmd::CmdRenameDepot<&[u8]>,
+                "CmdRenameDepot",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::signs_cmd::CmdPlaceSign<&[u8]>,
+                "CmdPlaceSign",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::signs_cmd::CmdRenameSign<&[u8]>,
+                "CmdRenameSign",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::signs_cmd::CmdMoveSign,
+                "CmdMoveSign",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::road::CmdTurnRoadVeh,
+                "CmdTurnRoadVeh",
+                &[CommandFlag::Location],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::session::CmdPause,
+                "CmdPause",
+                &[CommandFlag::Server, CommandFlag::NoEst],
+                CommandType::ServerSetting
+            ),
+            (
+                crate::company::CmdBuyCompany,
+                "CmdBuyCompany",
+                &[],
+                CommandType::MoneyManagement
+            ),
+            // founding random town can fail only in exec run
+            (
+                crate::town::founding::CmdFoundTown<&[u8]>,
+                "CmdFoundTown",
+                &[CommandFlag::Deity, CommandFlag::NoTest],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::town::founding::CmdRenameTown<&[u8]>,
+                "CmdRenameTown",
+                &[CommandFlag::Deity, CommandFlag::Server],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::town::commands::CmdDoTownAction,
+                "CmdDoTownAction",
+                &[CommandFlag::Location],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::town::commands::CmdTownCargoGoal,
+                "CmdTownCargoGoal",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::town::commands::CmdTownGrowthRate,
+                "CmdTownGrowthRate",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::town::commands::CmdTownRating,
+                "CmdTownRating",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::town::commands::CmdTownSetText<EncodedStr<'_>>,
+                "CmdTownSetText",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::town::commands::CmdExpandTown,
+                "CmdExpandTown",
+                &[CommandFlag::Deity],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::town::commands::CmdDeleteTown,
+                "CmdDeleteTown",
+                &[CommandFlag::Offline],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::town::house::CmdPlaceHouse,
+                "CmdPlaceHouse",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::orders::CmdOrderRefit,
+                "CmdOrderRefit",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdCloneOrder,
+                "CmdCloneOrder",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            // destroying multi-tile houses makes town rating differ between test and execution
+            (
+                crate::landscape_cmd::CmdClearArea,
+                "CmdClearArea",
+                &[CommandFlag::NoTest],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::misc_cmd::CmdMoneyCheat,
+                "CmdMoneyCheat",
+                &[CommandFlag::Offline, CommandFlag::NoEst],
+                CommandType::Cheat
+            ),
+            (
+                crate::company::CmdChangeBankBalance,
+                "CmdChangeBankBalance",
+                &[CommandFlag::Deity],
+                CommandType::MoneyManagement
+            ),
+            (
+                crate::water_cmd::CmdBuildCanal,
+                "CmdBuildCanal",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::subsidy::CmdCreateSubsidy,
+                "CmdCreateSubsidy",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::company::CmdCompanyCtrl,
+                "CmdCompanyCtrl",
+                &[
+                    CommandFlag::Spectator,
+                    CommandFlag::ClientID,
+                    CommandFlag::NoEst,
+                ],
+                CommandType::ServerSetting
+            ),
+            (
+                crate::company::CmdCompanyAllowListCtrl<&[u8]>,
+                "CmdCompanyAllowListCtrl",
+                &[CommandFlag::NoEst],
+                CommandType::ServerSetting
+            ),
+            (
+                crate::news_cmd::CmdCustomNewsItem<'_>,
+                "CmdCustomNewsItem",
+                &[CommandFlag::StrCtrl, CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdCreateGoal<EncodedStr<'_>>,
+                "CmdCreateGoal",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdRemoveGoal,
+                "CmdRemoveGoal",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdSetGoalDestination,
+                "CmdSetGoalDestination",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdSetGoalText<EncodedStr<'_>>,
+                "CmdSetGoalText",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdSetGoalProgress<EncodedStr<'_>>,
+                "CmdSetGoalProgress",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdSetGoalCompleted,
+                "CmdSetGoalCompleted",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdGoalQuestion<EncodedStr<'_>>,
+                "CmdGoalQuestion",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdGoalQuestionAnswer,
+                "CmdGoalQuestionAnswer",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdCreateStoryPage<EncodedStr<'_>>,
+                "CmdCreateStoryPage",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdCreateStoryPageElement<EncodedStr<'_>>,
+                "CmdCreateStoryPageElement",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdUpdateStoryPageElement<EncodedStr<'_>>,
+                "CmdUpdateStoryPageElement",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdSetStoryPageTitle<EncodedStr<'_>>,
+                "CmdSetStoryPageTitle",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdSetStoryPageDate,
+                "CmdSetStoryPageDate",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdShowStoryPage,
+                "CmdShowStoryPage",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdRemoveStoryPage,
+                "CmdRemoveStoryPage",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdRemoveStoryPageElement,
+                "CmdRemoveStoryPageElement",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::viewport_cmd::CmdScrollViewport,
+                "CmdScrollViewport",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdStoryPageButton,
+                "CmdStoryPageButton",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
+            // test run might clear tiles multiple times, in execution that only happens once
+            (
+                crate::landscape_cmd::CmdLevelLand,
+                "CmdLevelLand",
+                &[
+                    CommandFlag::AllTiles,
+                    CommandFlag::Auto,
+                    CommandFlag::NoTest,
+                ],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::water_cmd::CmdBuildLock,
+                "CmdBuildLock",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdBuildSignalTrack,
+                "CmdBuildSignalTrack",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::rail_cmd::CmdRemoveSignalTrack,
+                "CmdRemoveSignalTrack",
+                &[CommandFlag::Auto],
+                CommandType::LandscapeConstruction
+            ),
+            (
+                crate::company::CmdGiveMoney,
+                "CmdGiveMoney",
+                &[],
+                CommandType::MoneyManagement
+            ),
+            (
+                crate::settings_table::CmdChangeSetting<&[u8]>,
+                "CmdChangeSetting",
+                &[CommandFlag::Server, CommandFlag::NoEst],
+                CommandType::ServerSetting
+            ),
+            (
+                crate::settings_table::CmdChangeCompanySetting<&[u8]>,
+                "CmdChangeCompanySetting",
+                &[CommandFlag::NoEst],
+                CommandType::CompanySetting
+            ),
+            (
+                crate::fleet::transactions::CmdSetAutoReplace,
+                "CmdSetAutoReplace",
+                &[],
+                CommandType::VehicleManagement
+            ),
+            // NewGRF callbacks influence building and refitting making it impossible to correctly estimate the cost
+            (
+                crate::vehicle_transactions::clone::CmdCloneVehicle,
+                "CmdCloneVehicle",
+                &[CommandFlag::NoTest],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::vehicle_transactions::CmdStartStopVehicle,
+                "CmdStartStopVehicle",
+                &[CommandFlag::Location],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::vehicle_transactions::mass::CmdMassStartStopVehicle,
+                "CmdMassStartStopVehicle",
+                &[],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::fleet::transactions::CmdAutoreplaceVehicle,
+                "CmdAutoreplaceVehicle",
+                &[],
+                CommandType::VehicleManagement
+            ),
+            (
+                crate::vehicle_transactions::mass::CmdDepotSellAllVehicles,
+                "CmdDepotSellAllVehicles",
+                &[],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::vehicle_transactions::mass::CmdDepotMassAutoReplace,
+                "CmdDepotMassAutoReplace",
+                &[],
+                CommandType::VehicleConstruction
+            ),
+            (
+                crate::fleet::CmdCreateGroup,
+                "CmdCreateGroup",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::fleet::CmdDeleteGroup,
+                "CmdDeleteGroup",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::fleet::CmdAlterGroup<'_>,
+                "CmdAlterGroup",
+                &[],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::fleet::CmdAddVehicleGroup,
+                "CmdAddVehicleGroup",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::fleet::CmdAddSharedVehicleGroup,
+                "CmdAddSharedVehicleGroup",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::fleet::CmdRemoveAllVehiclesGroup,
+                "CmdRemoveAllVehiclesGroup",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::fleet::CmdSetGroupFlag,
+                "CmdSetGroupFlag",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::fleet::CmdSetGroupLivery,
+                "CmdSetGroupLivery",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdMoveOrder,
+                "CmdMoveOrder",
+                &[CommandFlag::Location],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdChangeTimetable,
+                "CmdChangeTimetable",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdBulkChangeTimetable,
+                "CmdBulkChangeTimetable",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdSetVehicleOnTime,
+                "CmdSetVehicleOnTime",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdAutofillTimetable,
+                "CmdAutofillTimetable",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::orders::CmdSetTimetableStart,
+                "CmdSetTimetableStart",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::station_cmd::CmdOpenCloseAirport,
+                "CmdOpenCloseAirport",
+                &[],
+                CommandType::RouteManagement
+            ),
+            (
+                crate::objectives::CmdCreateLeagueTable<EncodedStr<'_>>,
+                "CmdCreateLeagueTable",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdCreateLeagueTableElement<EncodedStr<'_>>,
+                "CmdCreateLeagueTableElement",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdUpdateLeagueTableElementData<EncodedStr<'_>>,
+                "CmdUpdateLeagueTableElementData",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdUpdateLeagueTableElementScore<EncodedStr<'_>>,
+                "CmdUpdateLeagueTableElementScore",
+                &[CommandFlag::Deity, CommandFlag::StrCtrl],
+                CommandType::OtherManagement
+            ),
+            (
+                crate::objectives::CmdRemoveLeagueTableElement,
+                "CmdRemoveLeagueTableElement",
+                &[CommandFlag::Deity],
+                CommandType::OtherManagement
+            ),
         ]
     };
 }
@@ -216,6 +983,28 @@ const _: () = {
         index += 1;
     }
 };
+
+/// `IsValidCommand`: range-checks a `cmd`. Returns `true` if the command is valid.
+pub(crate) const fn is_valid_command(cmd: Commands) -> bool {
+    (cmd.to_underlying() as usize) < ENTRIES.len()
+}
+
+/// `GetCommandFlags`: returns the flags which belong to the given command.
+pub(crate) fn get_command_flags(cmd: Commands) -> CommandFlags {
+    native_assert!(is_valid_command(cmd));
+    ENTRIES[usize::from(cmd.to_underlying())].flags
+}
+
+/// `GetCommandName`: returns the name which belongs to the given command.
+pub(crate) fn get_command_name(cmd: Commands) -> &'static str {
+    native_assert!(is_valid_command(cmd));
+    ENTRIES[usize::from(cmd.to_underlying())].name
+}
+
+/// `GetCommandType`: the type of a command, read from the master command table.
+pub(crate) fn get_command_type(cmd: Commands) -> CommandType {
+    ENTRIES[usize::from(cmd.to_underlying())].r#type
+}
 
 /// The entry of `cmd`, which is valid.
 pub(crate) fn entry(cmd: Commands) -> &'static Entry {

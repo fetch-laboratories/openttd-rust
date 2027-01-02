@@ -612,7 +612,7 @@ unsafe fn distribute_queue(queue: *mut CommandQueue, owner: *const socket::GameS
             let cp = &raw mut (&mut *queue)[index];
             /* Do not distribute commands when paused and the command is not allowed while paused. */
             if crate::session::pause_mode().any()
-                && !crate::command::is_command_allowed_while_paused(commands(), (*cp).cmd)
+                && !crate::command::is_command_allowed_while_paused((*cp).cmd)
             {
                 index += 1;
                 continue;
@@ -669,15 +669,14 @@ pub(crate) unsafe fn handle_command_queue(
     }
 }
 
-/// The command table.
-fn commands() -> &'static crate::services::CommandServices {
-    (crate::command_post::services().command)()
-}
-
 /// `SanitizeCmdStrings`: validate and sanitize strings in command data. `cmd` is the command
 /// this data belongs to.
 fn sanitize_cmd_strings(cmd: Commands, data: &[u8]) -> Vec<u8> {
-    let flags = CommandFlags::from_base((commands().command_flags)(cmd.to_underlying()));
+    sanitize_cmd_strings_with_flags(cmd, crate::command_table::get_command_flags(cmd), data)
+}
+
+/// [`sanitize_cmd_strings`] with explicit command flags.
+fn sanitize_cmd_strings_with_flags(cmd: Commands, flags: CommandFlags, data: &[u8]) -> Vec<u8> {
     let settings =
         StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark);
     let settings = if !network_server() && flags.test(CommandFlag::StrCtrl) {
@@ -771,16 +770,13 @@ fn client_send_command(cp: &CommandPacket) -> NetworkRecvStatus {
 #[allow(clippy::cast_possible_truncation)] // Native Commands narrows the wire u16 to u8.
 fn receive_command(p: *mut crate::packet::State, cp: &mut CommandPacket) -> Option<&'static str> {
     use crate::packet;
-    let commands = commands();
     unsafe {
         cp.company = CompanyID::from_base(packet::recv_uint8(p));
         cp.cmd = Commands::from_underlying(packet::recv_uint16(p) as u8);
-        if !(commands.command_valid)(cp.cmd.to_underlying()) {
+        if !crate::command_table::is_valid_command(cp.cmd) {
             return Some("invalid command");
         }
-        if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-            .test(CommandFlag::Offline)
-        {
+        if crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Offline) {
             return Some("single-player only command");
         }
         cp.err_msg = StringID::from_base(u32::from(packet::recv_uint16(p)));
@@ -920,9 +916,7 @@ pub(crate) fn receive_client(
         return send_error(NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
-    let commands = commands();
-    if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-        .test(CommandFlag::Server)
+    if crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Server)
         && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -936,8 +930,7 @@ pub(crate) fn receive_client(
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
 
-    if !CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-        .test(CommandFlag::Spectator)
+    if !crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Spectator)
         && !crate::company_base::is_valid_id(s.company.shared, cp.company)
         && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
@@ -1017,9 +1010,7 @@ pub(crate) fn receive_client(
         }
     }
 
-    if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-        .test(CommandFlag::ClientID)
-    {
+    if crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::ClientID) {
         cp.data = CommandData::from_vec(network_replace_command_client_id(
             cp.cmd,
             cp.data.as_slice(),
@@ -1057,50 +1048,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// `CMD_COMPANY_ALLOW_LIST_CTRL`'s flags (`company_cmd.h`).
-    extern "C" fn allow_list_flags(_: u8) -> u16 {
-        CommandFlags::from_element(CommandFlag::NoEst).base()
-    }
-    extern "C" fn any_command(cmd: u8) -> bool {
-        Commands::from_underlying(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
-    }
     /// Frame services that admit an allow-list command from client 7, playing as company 3,
     /// whose info the socket names.
     fn allow_list_services() -> crate::network_frame::Services {
-        let commands = Box::leak(Box::new(crate::services::CommandServices {
-            command_flags: allow_list_flags,
-            command_valid: any_command,
-            ..crate::test_tables::COMMANDS
-        }));
-        let commands: &'static crate::services::CommandServices = commands;
-        thread_local! {
-            static TABLE: std::cell::Cell<*const crate::services::CommandServices> =
-                const { std::cell::Cell::new(std::ptr::null()) };
-        }
-        TABLE.with(|t| t.set(commands));
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            // SAFETY: The leaked table lives for the process.
-            TABLE.with(|t| unsafe { &*t.get() })
-        }
-        let post = Box::leak(Box::new(crate::command_post::Services {
-            command,
-            ..crate::test_tables::COMMAND_POST
-        }));
-        let post: &'static crate::command_post::Services = post;
-        thread_local! {
-            static POST: std::cell::Cell<*const crate::command_post::Services> =
-                const { std::cell::Cell::new(std::ptr::null()) };
-        }
-        POST.with(|t| t.set(post));
-        extern "C" fn command_post() -> &'static crate::command_post::Services {
-            // SAFETY: The leaked table lives for the process.
-            POST.with(|t| unsafe { &*t.get() })
-        }
         crate::network::set_network_server(true);
         settings_client().network.max_commands_in_queue.set(16);
         // Company 3 is the only valid company.
         crate::test_kit::valid_companies(&[3]);
-        crate::command_post::bind(command_post());
         let shared = Box::leak(Box::new(crate::services::Services {
             company_identity: crate::test_kit::company_identity,
             ..crate::test_tables::SHARED
@@ -1174,35 +1128,12 @@ pub(crate) mod tests {
         assert!(joined(&[b""], b""));
     }
 
-    /// Frame services whose one valid command, 0x34, is single-player only.
-    fn offline_command_services() {
-        extern "C" fn command_valid(cmd: u8) -> bool {
-            assert_eq!(cmd, 0x34, "the wire's u16 narrows to the native command");
-            true
-        }
-        extern "C" fn command_flags(_: u8) -> u16 {
-            CommandFlags::from_element(CommandFlag::Offline).base()
-        }
-        const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-            command_flags,
-            command_valid,
-            ..crate::test_tables::COMMANDS
-        };
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            &COMMANDS
-        }
-        static POST: crate::command_post::Services = crate::command_post::Services {
-            command,
-            ..crate::test_tables::COMMAND_POST
-        };
-        crate::command_post::bind(&POST);
-    }
-
-    /// A command packet for company 3 and the wire command 0x1234, followed by eight 0xAA.
+    /// A command packet for company 3 and the wire command 0x1256 (narrowing to 0x56 =
+    /// `CMD_MONEY_CHEAT`, which carries `CommandFlag::Offline`), followed by eight 0xAA.
     fn offline_command_packet() -> crate::packet::State {
         let mut p = crate::packet::State::new(100, crate::network_core::test_socket());
         p.send_bytes(&[3]);
-        p.send_bytes(&0x1234_u16.to_le_bytes());
+        p.send_bytes(&0x1256_u16.to_le_bytes());
         p.send_bytes(&[0xAA; 8]);
         p
     }
@@ -1211,7 +1142,6 @@ pub(crate) mod tests {
     /// reading the company and the command and before reading anything else.
     #[test]
     fn receive_command_reports_a_single_player_only_command() {
-        offline_command_services();
         let mut p = offline_command_packet();
         let mut cp = empty_packet();
         assert_eq!(
@@ -1220,7 +1150,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             (cp.company.base(), cp.cmd.to_underlying(), p.position),
-            (3, 0x34, 3)
+            (3, 0x56, 3)
         );
     }
 
@@ -1228,7 +1158,6 @@ pub(crate) mod tests {
     /// prints the warning in the warning colour and reports a malformed packet.
     #[test]
     fn receive_server_warns_of_an_undecodable_command() {
-        offline_command_services();
         let mut p = offline_command_packet();
         let game = crate::network_client::testing::client(
             crate::network_client::ServerStatus::STATUS_ACTIVE,
@@ -1385,49 +1314,47 @@ pub(crate) mod tests {
     /// passes unchanged, also for `CMD_INDUSTRY_SET_PRODUCTION`, which has no `StrCtrl`.
     #[test]
     fn sanitizing_changes_a_string_and_no_encoded_string() {
-        thread_local! {
-            static KEEPS_CODES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        }
-        extern "C" fn command_flags(_: u8) -> u16 {
-            if KEEPS_CODES.get() {
-                CommandFlags::from_element(CommandFlag::StrCtrl).base()
-            } else {
-                0
-            }
-        }
-        const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-            command_flags,
-            ..crate::test_tables::COMMANDS
-        };
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            &COMMANDS
-        }
-        static POST: crate::command_post::Services = crate::command_post::Services {
-            command,
-            ..crate::test_tables::COMMAND_POST
-        };
-        crate::command_post::bind(&POST);
         // `SCC_ENCODED`, a line feed and an unprintable character around two letters.
         let text = b"a\xEE\x80\x80\n\x01b\0";
-        let sanitize = |cmd, prefix: &[u8]| {
+        let sanitize_with = |cmd, flags, prefix: &[u8]| {
             let data = [prefix, text].concat();
-            sanitize_cmd_strings(cmd, &data)[prefix.len()..].to_vec()
+            sanitize_cmd_strings_with_flags(cmd, flags, &data)[prefix.len()..].to_vec()
         };
         for (str_ctrl, server) in [(false, false), (false, true), (true, true), (true, false)] {
-            KEEPS_CODES.set(str_ctrl);
+            let flags = if str_ctrl {
+                CommandFlags::from_element(CommandFlag::StrCtrl)
+            } else {
+                CommandFlags::EMPTY
+            };
             crate::network::set_network_server(server);
             let expected: &[u8] = if str_ctrl && !server {
                 b"a\xEE\x80\x80??b\0"
             } else {
                 b"a???b\0"
             };
-            let name = sanitize(Commands::CMD_RENAME_PRESIDENT, &[]);
+            let name = sanitize_with(Commands::CMD_RENAME_PRESIDENT, flags, &[]);
             assert_eq!(name, expected, "{str_ctrl} {server}");
-            let news = sanitize(Commands::CMD_INDUSTRY_SET_PRODUCTION, &[7, 0, 16, 1]);
+            let news = sanitize_with(Commands::CMD_INDUSTRY_SET_PRODUCTION, flags, &[7, 0, 16, 1]);
             assert_eq!(news, text);
-            let town = sanitize(Commands::CMD_TOWN_SET_TEXT, &[7, 0]);
+            let town = sanitize_with(Commands::CMD_TOWN_SET_TEXT, flags, &[7, 0]);
             assert_eq!(town, text);
         }
+        // Direct entry reads the command table's real flags.
+        crate::network::set_network_server(false);
+        assert_eq!(
+            sanitize_cmd_strings(Commands::CMD_RENAME_PRESIDENT, text),
+            b"a???b\0"
+        );
+        let news_data = [&[7, 0, 16, 1][..], text].concat();
+        assert_eq!(
+            sanitize_cmd_strings(Commands::CMD_INDUSTRY_SET_PRODUCTION, &news_data)[4..],
+            *text
+        );
+        let town_data = [&[7, 0][..], text].concat();
+        assert_eq!(
+            sanitize_cmd_strings(Commands::CMD_TOWN_SET_TEXT, &town_data)[2..],
+            *text
+        );
     }
 
     /// `NetworkReplaceCommandClientId` replaces a `ClientID`, whatever it was, and nothing else.

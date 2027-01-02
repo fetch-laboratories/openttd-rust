@@ -289,27 +289,6 @@ extern "C" fn no() -> bool {
 }
 /// `_settings_game.construction.command_pause_level`: the strictest level, which still
 /// admits a server setting command such as `CMD_PAUSE`.
-/// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
-extern "C" fn pause_flags(cmd: u8) -> u16 {
-    use crate::command_type::{CommandFlag, CommandFlags};
-    assert_eq!(
-        cmd,
-        crate::command_type::Commands::CMD_PAUSE.to_underlying()
-    );
-    CommandFlags::from_element(CommandFlag::Server)
-        .with(CommandFlags::from_element(CommandFlag::NoEst))
-        .base()
-}
-extern "C" fn pause_type(cmd: u8) -> u8 {
-    assert_eq!(
-        cmd,
-        crate::command_type::Commands::CMD_PAUSE.to_underlying()
-    );
-    crate::command_type::CommandType::ServerSetting.to_underlying()
-}
-extern "C" fn command_valid(cmd: u8) -> bool {
-    cmd < crate::command_type::Commands::CMD_END.to_underlying()
-}
 /// The company table that a pause change asks for the network.
 extern "C" fn company() -> *const crate::company::Services {
     session().company
@@ -524,9 +503,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         pool: crate::test_kit::no_company_pool(),
     }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
-        command_flags: pause_flags,
-        command_type: pause_type,
-        command_valid,
         company,
         finance,
         shared,

@@ -923,29 +923,6 @@ mod competitor_tests {
 /// The callbacks of a command table that posts `CMD_COMPANY_CTRL`.
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod control_tables {
-    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
-    /// `ServerSetting`.
-    pub(super) extern "C" fn control_flags(cmd: u8) -> u16 {
-        use crate::command_type::{CommandFlag, CommandFlags};
-        assert_eq!(
-            cmd,
-            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
-        );
-        CommandFlags::from_element(CommandFlag::Spectator)
-            .with(CommandFlags::from_element(CommandFlag::ClientID))
-            .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .base()
-    }
-    pub(super) extern "C" fn control_type(cmd: u8) -> u8 {
-        assert_eq!(
-            cmd,
-            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
-        );
-        crate::command_type::CommandType::ServerSetting.to_underlying()
-    }
-    pub(super) extern "C" fn control_valid(cmd: u8) -> bool {
-        cmd < crate::command_type::Commands::CMD_END.to_underlying()
-    }
     /// The owner scratch's tables: no tile changes owner in the fixture's world.
     pub(super) extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices
     {
@@ -1389,9 +1366,7 @@ mod startup_tests {
     }
     /// [`services`] of an offline game whose command table posts `CMD_COMPANY_CTRL` over them.
     fn posting_services() -> &'static Services {
-        use super::control_tables::{
-            control_flags, control_type, control_valid, landscape_commands, road_commands,
-        };
+        use super::control_tables::{landscape_commands, road_commands};
         let s = services(false);
         crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
         let shared = leak(crate::services::Services {
@@ -1400,9 +1375,6 @@ mod startup_tests {
             ..*s.shared
         });
         COMMAND.set(leak(crate::services::CommandServices {
-            command_flags: control_flags,
-            command_type: control_type,
-            command_valid: control_valid,
             landscape_commands,
             finance: s.finance,
             shared,
@@ -2621,9 +2593,7 @@ mod evidence_tests {
         FINANCES.set(slots);
         pool().remove(CompanyID::from_base(id as u8));
     }
-    use super::control_tables::{
-        control_flags, control_type, control_valid, landscape_commands, road_commands,
-    };
+    use super::control_tables::{landscape_commands, road_commands};
     thread_local! {
         static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
         static POST_COMPANY: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
@@ -2658,9 +2628,6 @@ mod evidence_tests {
         });
         POST_COMPANY.set(s);
         COMMAND.set(leak(crate::services::CommandServices {
-            command_flags: control_flags,
-            command_type: control_type,
-            command_valid: control_valid,
             landscape_commands,
             finance: s.finance,
             company: post_company,
