@@ -1969,22 +1969,22 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
 
 def _accepted_recheck_at(pr: int, node: Mapping[str, Any]) -> str | None:
     """Earliest accepted re-check/closure timestamp on `pr`, or None."""
-    comments = [
+    comments: list[review_report.Comment] = [
         {
             "id": index,
-            "html_url": item.get("url", ""),
-            "created_at": item.get("createdAt", ""),
-            "updated_at": item.get("updatedAt") or item.get("createdAt", ""),
-            "body": item.get("body") or "",
+            "html_url": str(item.get("url") or ""),
+            "created_at": str(item.get("createdAt") or ""),
+            "updated_at": str(item.get("updatedAt") or item.get("createdAt") or ""),
+            "body": str(item.get("body") or ""),
         }
         for index, item in enumerate((node.get("comments") or {}).get("nodes") or ())
     ]
-    reviews = [
+    reviews: list[review_report.Review] = [
         {
-            "html_url": item.get("url", ""),
-            "state": item.get("state") or "",
-            "body": item.get("body") or "",
-            "submitted_at": item.get("submittedAt") or "",
+            "html_url": str(item.get("url") or ""),
+            "state": str(item.get("state") or ""),
+            "body": str(item.get("body") or ""),
+            "submitted_at": str(item.get("submittedAt") or ""),
         }
         for item in (node.get("reviews") or {}).get("nodes") or ()
     ]
