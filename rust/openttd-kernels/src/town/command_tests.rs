@@ -851,7 +851,7 @@ fn cmd_rename_town_and_verify_town_name_enforce_generated_and_custom_uniqueness(
     use crate::industrytype::NativeVec;
     use crate::strings_type::SPECSTR_TOWNNAME_START;
     use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
-    use crate::townname_type::TownNameParams;
+    use crate::townname_type::{TownNameParams, TownNames};
 
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
@@ -875,8 +875,16 @@ fn cmd_rename_town_and_verify_town_name_enforce_generated_and_custom_uniqueness(
     // SAFETY: Live town record in test pool.
     let cached0 = unsafe { get_cached_name(fixture.town).bytes() };
     assert_eq!(cached0, generated.as_slice());
-    // SAFETY: Live parameters, null scratch set.
-    assert!(!unsafe { verify_town_name(0, &raw const par, ptr::null_mut()) });
+    let mut scratch = TownNames::default();
+    // SAFETY: Live parameters, null scratch set, and non-null call-local scratch set.
+    let (pool_dup, scratch_first, scratch_dup) = unsafe {
+        (
+            verify_town_name(0, &raw const par, ptr::null_mut()),
+            verify_town_name(0, &raw const par, &raw mut scratch),
+            verify_town_name(0, &raw const par, &raw mut scratch),
+        )
+    };
+    assert_eq!((pool_dup, scratch_first, scratch_dup), (false, true, false));
 
     let road_ctx = leak(crate::road_cmd::CommandContext {
         services: super::commands::fixture::road_commands(),
