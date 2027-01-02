@@ -16,7 +16,6 @@
 #include <memory>
 #include <type_traits>
 #include "station_ffi.h"
-#include "snow_line_ffi.h"
 
 /* Distinct trivial date carriers. Strong native Date classes stay inside C++;
  * wrappers convert explicitly so MSVC class-return rules cannot alter this ABI. */

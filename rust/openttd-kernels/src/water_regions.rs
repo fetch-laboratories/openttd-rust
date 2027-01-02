@@ -9,8 +9,8 @@
 //! square regions to assist pathfinding.
 //!
 //! One process-wide [`Regions`] owner serves the map; [`allocate_water_regions`]
-//! replaces it at every `Map::Allocate`, and callers reach it by the address
-//! [`openttd_rust_water_regions`] returns. Each function receives the owner
+//! replaces it at every `Map::Allocate`, and callers reach it through [`regions`].
+//! Each function receives the owner
 //! exclusively for the call; no Rust borrow of it survives a return, so a visitor
 //! between two [`visit_water_region_patch_neighbours`] steps may enter the owner again. Replacing the owner during a visit breaks the
 //! original's region-reference lifetime and is outside its defined behaviour.
@@ -964,18 +964,35 @@ pub fn print_water_region_debug_info(tile: TileIndex) {
     get_updated_water_region_for_tile(regions, &world, s, tile).print_debug_info(regions, &world);
 }
 
-/// The opaque [`Regions`] of C++.
-pub struct OpenTTDWaterRegions {
-    _private: [u8; 0],
+/// The current map's water regions, or null before the first `Map::Allocate`.
+#[expect(
+    unsafe_code,
+    reason = "loads the serialized water-region owner pointer"
+)]
+pub(crate) fn regions() -> *mut Regions {
+    // SAFETY: A load of the owner's address, serialized by the game-state mutex.
+    unsafe { *WATER_REGIONS.get() }
 }
 
-/// The current map's water regions, for `OpenTTDWaterGroundServices::water_regions` and the
-/// C++ facades.
-#[expect(unsafe_code, reason = "exports the owner's address under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_regions() -> *mut OpenTTDWaterRegions {
-    // SAFETY: A load of the owner's address, serialized by the game-state mutex.
-    unsafe { *WATER_REGIONS.get() }.cast()
+/// Test-only: install a fresh water-region owner for the test's map dimensions.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{Regions, WATER_REGIONS};
+
+    /// Allocate and install a fresh [`Regions`] owner for `size_x` by `size_y` tiles, dropping
+    /// any previous owner.
+    #[expect(unsafe_code, reason = "replaces the test process's water-region owner")]
+    pub(crate) fn install(size_x: u32, size_y: u32) {
+        let regions = Box::into_raw(Box::new(Regions::new(size_x, size_y)));
+        // SAFETY: Each test runs in its own process, no borrow of the replaced owner is live,
+        // and any previous owner came from `Box::into_raw` here or in `allocate_water_regions`.
+        unsafe {
+            let previous = WATER_REGIONS.get().replace(regions);
+            if !previous.is_null() {
+                drop(Box::from_raw(previous));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

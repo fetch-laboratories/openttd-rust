@@ -56,7 +56,7 @@ use crate::table::strings::{
     STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_NULL,
     STR_WARNING_FALLBACK_SOUNDSET,
 };
-use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
+use crate::textbuf_gui::{QueryCallback, show_query};
 use crate::viewport_func::fix_title_game_zoom;
 use crate::window::installed::setup_colours_and_initial_window;
 use crate::window::opening::reset_window_system;
@@ -492,8 +492,13 @@ pub(crate) fn cmd_pause(flags: crate::command_type::DoCommandFlags, args: CmdPau
         if mode == PauseMode::Normal && pause_mode().test(PauseMode::Error) {
             let caption = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING_TITLE, &[]);
             let message = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING, &[]);
-            let callback = QueryCallbackProc::Rust(&ASK_UNSAFE_UNPAUSE_CALLBACK);
-            show_query(caption, message, None, Some(callback), false);
+            show_query(
+                caption,
+                message,
+                None,
+                Some(&ASK_UNSAFE_UNPAUSE_CALLBACK),
+                false,
+            );
         } else {
             let prev_mode = pause_mode();
 

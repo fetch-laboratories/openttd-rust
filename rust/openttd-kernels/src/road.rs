@@ -884,13 +884,6 @@ pub struct State {
 }
 
 /// # Safety
-/// A live owner, not mutated during this accessor.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_size(state: *const State) -> usize {
-    // SAFETY: As this function's contract.
-    unsafe { (*state).path.len() }
-}
-/// # Safety
 /// Exclusive game-thread access to a live owner.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_road_path_push(state: *mut State, item: PathElement) {
@@ -3961,7 +3954,7 @@ mod set_dest_tile_tests {
         }
         let v = VehicleRef::of(record);
         v.set_dest_tile(TileIndex::from_base(42));
-        let path = || unsafe { super::openttd_rust_road_path_size(state) };
+        let path = || unsafe { (*state).path.len() };
         set_road_dest_tile(v, TileIndex::from_base(42));
         assert_eq!((v.dest_tile(), path()), (TileIndex::from_base(42), 1));
         set_road_dest_tile(v, TileIndex::from_base(43));

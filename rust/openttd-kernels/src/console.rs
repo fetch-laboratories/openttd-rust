@@ -243,17 +243,11 @@ pub(crate) fn close_console_log_if_active() -> bool {
     false
 }
 
-/// `_redirect_console_to_client`: if not invalid, redirect the console output to a client. C++
-/// reads and writes it in place.
-#[unsafe(export_name = "_redirect_console_to_client")]
-#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
+/// `_redirect_console_to_client`: if not invalid, redirect the console output to a client.
 static REDIRECT_CONSOLE_TO_CLIENT: GameState<ClientID> =
     GameState::new(ClientID::INVALID_CLIENT_ID);
 
-/// `_redirect_console_to_admin`: redirection of the (remote) console to the admin. C++ reads it in
-/// place.
-#[unsafe(export_name = "_redirect_console_to_admin")]
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+/// `_redirect_console_to_admin`: redirection of the (remote) console to the admin.
 static REDIRECT_CONSOLE_TO_ADMIN: GameState<AdminID> = GameState::new(AdminID::Invalid);
 
 /// `_redirect_console_to_client`.

@@ -377,7 +377,7 @@ pub fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, force: bool
     snd_play_vehicle_fx(sound(v.get_engine(vs)), v);
 }
 
-/* Exports for the C++ facades of sound_func.h, which retire with the windows (#1448). */
+/* Exports for the sound console facades of `sound.cpp`, which retire with it (#1777). */
 
 /// `ChangeSoundSet`.
 #[expect(unsafe_code, reason = "export")]

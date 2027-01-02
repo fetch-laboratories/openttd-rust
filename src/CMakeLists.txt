@@ -71,7 +71,6 @@ add_files(
     console_func.h
     console_internal.h
     console_type.h
-    crashlog.cpp
     currency.cpp
     currency.h
     debug.cpp
@@ -131,7 +130,6 @@ add_files(
     group_cmd.cpp
     group_cmd.h
     group_type.h
-    gui.h
     heightmap.h
     hotkeys.h
     house.h

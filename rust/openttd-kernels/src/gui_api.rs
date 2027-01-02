@@ -1330,7 +1330,6 @@ pub use crate::terraform_gui::play_terraform_sound;
 pub use crate::terraform_gui::reset_landscape;
 pub use crate::textbuf_gui::OSK_KEYBOARD_ENTRIES;
 pub use crate::textbuf_gui::QueryCallback;
-pub use crate::textbuf_gui::QueryCallbackProc;
 pub use crate::textbuf_gui::QueryStringFlag;
 pub use crate::textbuf_gui::QueryStringFlags;
 pub use crate::textbuf_gui::keyboard_opt;

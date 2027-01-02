@@ -660,7 +660,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::newgrf_canal::reset_water_features();
 
     // Reset the snowline table.
-    crate::snow_line::clear_snow_line(s.shared());
+    crate::snow_line::clear_snow_line();
 
     // Reset NewGRF files
     reset_new_grf(s);

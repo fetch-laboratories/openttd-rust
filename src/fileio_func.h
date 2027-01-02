@@ -24,8 +24,6 @@ bool FileExists(std::string_view filename);
 
 /* Rust owns these; they are read in place. */
 extern "C" {
-extern RustVector<uint8_t> _config_file; ///< Configuration file of OpenTTD.
-extern const RustVector<uint8_t> _personal_dir; ///< custom directory for personal settings, saves, newgrf, etc.
 extern const RustVector<Searchpath> _valid_searchpaths;
 }
 

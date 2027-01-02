@@ -13,8 +13,6 @@
 struct OpenTTDWindow;
 
 extern "C" {
-extern bool _draw_bounding_boxes;
-
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 
 /** Return whether the destination of the main viewport was changed. */

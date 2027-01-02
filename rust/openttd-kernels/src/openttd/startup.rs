@@ -452,7 +452,7 @@ fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
     crate::gfx_func::cursor::cursor().in_window.set(true);
 
     /* enumerate language files */
-    (startup.initialize_language_packs)();
+    crate::language::initialize_language_packs();
 
     /* Initialize the font cache */
     crate::fontcache::load_font_caches(FontSizes::REQUIRED);

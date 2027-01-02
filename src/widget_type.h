@@ -165,7 +165,6 @@ using NWidContainerFlags = EnumBitSet<NWidContainerFlag, uint8_t>;
 
 /**
  * The class of a widget. A class and those derived from it are neighbours, so that a cast to it is a test of a range.
- * Of a class of a window file, which derives from #NWidgetCustom, it is the class below that one.
  */
 enum class NWidgetClass : uint8_t {
 	Base, ///< #NWidgetBase, of a class in a window file.
@@ -249,21 +248,18 @@ public:
 	NWidgetBase(const NWidgetBase &) = delete;
 	NWidgetBase &operator=(const NWidgetBase &) = delete;
 
-	/* Rust owns the memory of every widget but those of NWidgetCustom. */
+	/* Rust owns the memory of every widget. */
 	static void *operator new(size_t) { return openttd_rust_nwidget_allocate(); }
 	/** Frees the widget and all widgets below it. */
 	static void operator delete(NWidgetBase *nwid, std::destroying_delete_t) { openttd_rust_nwidget_delete(nwid); }
 	/** Only for a widget whose constructor failed. */
 	static void operator delete(void *nwid) { openttd_rust_nwidget_deallocate(static_cast<OpenTTDNWidget *>(nwid)); }
 
-	void ApplyAspectRatio() { openttd_rust_nwidget_apply_aspect_ratio(this); }
 	void AdjustPaddingForZoom() { openttd_rust_nwidget_adjust_padding_for_zoom(this); }
-	inline void SetupSmallestSize(Window *w);
 	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) { openttd_rust_nwidget_assign_size_position(this, sizing, x, y, given_width, given_height, rtl); }
 
 	void FillWidgetLookup(WidgetLookup &widget_lookup) { openttd_rust_nwidget_fill_widget_lookup(this, &widget_lookup); }
 
-	inline NWidgetCore *GetWidgetFromPos(int x, int y);
 	NWidgetBase *GetWidgetOfType(WidgetType tp) { return static_cast<NWidgetBase *>(openttd_rust_nwidget_get_widget_of_type(this, tp)); }
 
 	/**
@@ -362,13 +358,7 @@ template <class NWID>
 inline NWID *NWidgetCast(NWidgetBase *nwid)
 {
 	if (nwid == nullptr || nwid->widget_class < NWID::FIRST_CLASS || nwid->widget_class > NWID::LAST_CLASS) return nullptr;
-	if constexpr (std::is_polymorphic_v<NWID>) {
-		/* A class of a window file: NWidgetCustom knows its own widgets by their table. */
-		if (nwid->custom != &NWID::Custom::table) return nullptr;
-		return dynamic_cast<NWID *>(static_cast<typename NWID::Custom *>(nwid));
-	} else {
-		return static_cast<NWID *>(nwid);
-	}
+	return static_cast<NWID *>(nwid);
 }
 
 /** Cast a constant widget to one of its classes. */
@@ -454,8 +444,6 @@ public:
 		this->resize_y = resize_y;
 	}
 
-	bool UpdateVerticalSize(uint min_y) { return openttd_rust_nwidget_update_vertical_size(this, min_y) != 0; }
-
 protected:
 	NWidgetResizeBase() {}
 };
@@ -524,11 +512,6 @@ public:
 protected:
 	NWidgetCore() {}
 };
-
-inline NWidgetCore *NWidgetBase::GetWidgetFromPos(int x, int y)
-{
-	return static_cast<NWidgetCore *>(openttd_rust_nwidget_get_widget_from_pos(this, x, y));
-}
 
 /**
  * Highlight the widget or not. Only a 'real' widget can be highlighted.
@@ -924,40 +907,6 @@ static_assert(sizeof(NWidgetScrollbar) == sizeof(OpenTTDNWidget));
 static_assert(sizeof(NWidgetLeaf) == sizeof(OpenTTDNWidget));
 /* The records leave no padding at their end, which a derived class could use. */
 static_assert(sizeof(OpenTTDNWidget) == offsetof(OpenTTDNWidget, align) + sizeof(OpenTTDNWidget::align));
-
-/**
- * Base class of the widget classes in window files, which alone have virtual methods and data. Rust calls the methods through a table.
- * Each method of this class is that of \a Base: an override calls it as \c NWidgetCustom::SetupSmallestSize and so on.
- * @tparam Base The widget class to derive from.
- */
-template <class Base>
-class NWidgetCustom : public Base {
-public:
-	using Custom = NWidgetCustom<Base>;
-	static const OpenTTDCustomWidget table; ///< The virtual methods, for Rust.
-
-	/**
-	 * Construct the widget.
-	 * @param args The arguments of the constructor of \a Base.
-	 */
-	template <typename... Args>
-	NWidgetCustom(Args &&... args) : Base(std::forward<Args>(args)...) { this->custom = &NWidgetCustom<Base>::table; }
-	virtual ~NWidgetCustom() { openttd_rust_nwidget_clear(this); }
-
-	/* These widgets hold data of C++, so C++ owns their memory. */
-	static void *operator new(size_t size) { return ::operator new(size); }
-	static void operator delete(void *nwid) { ::operator delete(nwid); }
-
-	virtual void SetupSmallestSize(Window *w);
-	virtual void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl);
-	virtual void FillWidgetLookup(WidgetLookup &widget_lookup);
-	virtual NWidgetCore *GetWidgetFromPos(int x, int y);
-	virtual void Draw(const Window *w);
-};
-
-/* The classes that window files derive from; widget.cpp holds the methods. */
-extern template class NWidgetCustom<NWidgetContainer>;
-extern template class NWidgetCustom<NWidgetVertical>;
 
 /**
  * @defgroup NestedWidgetParts Hierarchical widget parts
