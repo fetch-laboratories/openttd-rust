@@ -190,26 +190,3 @@ pub(crate) fn rebind(st: *mut BaseStation) {
         );
     }
 }
-
-/// [`allocate`], for the station console.
-///
-/// # Safety
-/// `spec` and `st` are null or live.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_spec_allocate(
-    spec: *const StationSpec,
-    st: *mut BaseStation,
-) -> SpecIndex {
-    allocate(spec, st)
-}
-
-/// [`cache`], for the station consoles.
-///
-/// # Safety
-/// `st` is live.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_spec_cache(st: *mut BaseStation) {
-    cache(st);
-}

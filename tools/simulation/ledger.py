@@ -123,7 +123,10 @@ NOBODY = 0xFF  # CompanyID::Invalid()
 NO_ROAD = 63  # INVALID_ROADTYPE, for a tile without road or without tram track.
 # TileType (`tile_type.h`), the upper half of a `MAPT` byte.
 ROAD, STATION, WATER, INDUSTRY, TUNNELBRIDGE, OBJECT = 2, 5, 6, 8, 9, 10
+AIRPORT_STATION = 1  # StationType::Airport.
 ROAD_STATIONS = (2, 3, 8)  # StationType: Truck, Bus and RoadWaypoint.
+NEW_AIRPORTTILE_OFFSET = 74  # First custom NewGRF airport tile ID (`airport.h`).
+STATION_TILES = re.compile(rb"[\x50-\x5f]")
 SIGNALS = re.compile(rb"[\x10-\x1f]")
 # SignalType (`signal_type.h`).
 SIGNAL_TYPES = ("block", "entry", "exit", "combo", "path", "one_way_path")
@@ -244,6 +247,17 @@ def custom_stations(
     }
 
 
+def custom_airport_tile_frames(chunks: Chunks) -> dict[int, int]:
+    """Animation frame (`MAP7`) of each custom NewGRF airport tile (`MAP5 >= 74`)."""
+    m5, m6, m7 = (chunks[name]["raw"] for name in ("MAP5", "MAPE", "MAP7"))
+    return {
+        tile: m7[tile]
+        for match in STATION_TILES.finditer(chunks["MAPT"]["raw"])
+        if (m6[tile := match.start()] >> 3) & 0xF == AIRPORT_STATION
+        and m5[tile] >= NEW_AIRPORTTILE_OFFSET
+    }
+
+
 class State:
     """The parts of one save that the ledger reads."""
 
@@ -277,8 +291,9 @@ class State:
         ]
         self.map = {
             name: chunks[name]["raw"]
-            for name in ("MAPT", "MAPO", "M3HI", "MAP5", "MAPE", "MAP8")
+            for name in ("MAPT", "MAPO", "M3HI", "MAP5", "MAPE", "MAP7", "MAP8")
         }
+        self.custom_airport_tile_frames = custom_airport_tile_frames(chunks)
         self.structures = structures(chunks)
         self.signals = signals(chunks)
         # Every canal, those under a depot, a dock or the end of a lock included.
@@ -434,6 +449,16 @@ def subsidies(state: State) -> tuple[set[tuple[int, ...]], set[tuple[int, ...]]]
     return offered, won
 
 
+def animated_airport_tiles(old: State, new: State) -> set[int]:
+    """Custom airport tiles whose animation frame (`MAP7`) advanced between two saves."""
+    return {
+        tile
+        for tile, frame in new.custom_airport_tile_frames.items()
+        if (old_frame := old.custom_airport_tile_frames.get(tile)) is not None
+        and frame != old_frame
+    }
+
+
 def step(
     events: Counter[str], seen: dict[str, set[Any]], old: State, new: State
 ) -> None:
@@ -474,6 +499,7 @@ def step(
     ):
         seen["custom_station/" + grf].add(number)
         seen["custom_station_kind/" + grf].add(kind)
+    seen["animated/custom_airport_tile"] |= animated_airport_tiles(old, new)
     # A save holds no population. A town that grows covers more tiles with houses.
     seen["town_grown"] |= {
         number

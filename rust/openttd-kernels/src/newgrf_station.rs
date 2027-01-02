@@ -5,11 +5,8 @@
 //!
 //! # The resolver
 //!
-//! [`StationScopeResolver`] is the original's scope as one record that both languages use in
-//! place: a Rust caller builds it inside its own [`StationResolverObject`], and the C++
-//! `StationScopeResolver` embeds it for the debug window and the fixtures that still build the
-//! C++ object. The scope's functions take the record on either path; the town scope is built on
-//! first use, in the Rust object's own member or in the C++ object's `std::optional`.
+//! [`StationScopeResolver`] is the original's station scope inside [`StationResolverObject`],
+//! with its town scope built lazily in the Rust object's own member.
 //!
 //! # Contract
 //!
@@ -73,7 +70,7 @@ use crate::tilearea::TileArea;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
 use crate::town::Town;
-use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{TownHolder, TownScope};
 use std::{ffi::c_void, ptr};
 
 pub(crate) mod draw;
@@ -388,45 +385,47 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
     res
 }
 
+/// A `std::optional<uint32_t>` of the station variable cache.
+#[derive(Clone, Copy, Debug)]
+pub struct CachedVariable {
+    /// `has_value()`.
+    pub has_value: bool,
+    /// The value, where `has_value`.
+    pub value: u32,
+}
+
+/// `StationScopeResolver::Cache`: station variable cache. This caches 'expensive' station
+/// variable lookups which iterate over several tiles that may be called multiple times per
+/// `Resolve()`.
+#[derive(Clone, Copy, Debug)]
+pub struct Cache {
+    pub v40: CachedVariable,
+    pub v41: CachedVariable,
+    pub v45: CachedVariable,
+    pub v46: CachedVariable,
+    pub v47: CachedVariable,
+    pub v49: CachedVariable,
+}
+
+/// `StationScopeResolver`: scope resolver for stations.
+#[derive(Clone, Copy, Debug)]
+pub struct StationScopeResolver {
+    /// %Tile of the station.
+    pub tile: TileIndex,
+    /// Instance of the station.
+    pub st: *mut BaseStation,
+    /// Station (type) specification.
+    pub statspec: *const StationSpec,
+    /// Type of cargo of the station.
+    pub cargo_type: CargoType,
+    /// Station axis, used only for the slope check callback.
+    pub axis: Axis,
+    /// Station variable cache.
+    pub cache: Cache,
+}
+
 crate::abi::shared_records! {
     fn abi_record;
-    /// A `std::optional<uint32_t>` of the station variable cache.
-    #[derive(Clone, Copy)]
-    "OpenTTDStationCachedVariable" ["station_resolver"] => pub struct CachedVariable {
-        /// `has_value()`.
-        pub has_value: bool,
-        /// The value, where `has_value`.
-        pub value: u32,
-    }
-    /// `StationScopeResolver::Cache`: station variable cache. This caches 'expensive' station
-    /// variable lookups which iterate over several tiles that may be called multiple times per
-    /// `Resolve()`.
-    #[derive(Clone, Copy)]
-    "OpenTTDStationScopeCache" ["station_resolver"] => pub struct Cache {
-        pub v40: CachedVariable,
-        pub v41: CachedVariable,
-        pub v45: CachedVariable,
-        pub v46: CachedVariable,
-        pub v47: CachedVariable,
-        pub v49: CachedVariable,
-    }
-    /// `StationScopeResolver`: scope resolver for stations. The C++ `StationScopeResolver`
-    /// embeds it.
-    #[derive(Clone, Copy)]
-    "OpenTTDStationScopeResolver" ["station_resolver"] => pub struct StationScopeResolver {
-        /// %Tile of the station.
-        pub tile: TileIndex => "TileIndex",
-        /// Instance of the station.
-        pub st: *mut BaseStation => "OpenTTDBaseStation *",
-        /// Station (type) specification.
-        pub statspec: *const StationSpec => "const StationSpec *",
-        /// Type of cargo of the station.
-        pub cargo_type: CargoType => "CargoType",
-        /// Station axis, used only for the slope check callback.
-        pub axis: Axis => "Axis",
-        /// Station variable cache.
-        pub cache: Cache,
-    }
     /// One entry of `StationSpec::layouts`, the original's
     /// `std::pair<const uint16_t, std::vector<uint8_t>>`: a custom platform layout and its key.
     "OpenTTDStationLayout" ["station_spec"] => pub struct StationLayout {
@@ -512,10 +511,6 @@ impl CachedVariable {
 pub struct Services {
     /// The cargo storage table, for the cargo lists.
     pub(crate) cargo: *const crate::cargo_storage::Services,
-    /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
-    existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-    make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
     /// The shared table.
     shared: *const Shared,
 }
@@ -532,11 +527,8 @@ impl Services {
     }
     /// A table whose only reachable entry is `shared`, the shared table.
     pub(crate) fn with_shared(shared: *const Shared) -> Self {
-        use crate::test_tables::{unreachable1, unreachable3};
         Self {
             cargo: ptr::null(),
-            existing_town: unreachable1,
-            make_town: unreachable3,
             shared,
         }
     }
@@ -662,28 +654,6 @@ impl StationScopeResolver {
                 v49: CachedVariable::NONE,
             },
         }
-    }
-}
-
-/// `StationScopeResolver::StationScopeResolver`, for the C++ scope's constructor.
-///
-/// # Safety
-/// `scope` is the C++ scope's writable record.
-#[expect(unsafe_code, reason = "writes the C++ scope's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_scope_new(
-    scope: *mut StationScopeResolver,
-    statspec: *const StationSpec,
-    st: *mut BaseStation,
-    tile: u32,
-) {
-    // SAFETY: The caller's contract.
-    unsafe {
-        scope.write(StationScopeResolver::new(
-            statspec,
-            st,
-            TileIndex::from_base(tile),
-        ));
     }
 }
 
@@ -1046,23 +1016,6 @@ pub(crate) unsafe fn get_variable(
             base_station_get_newgrf_variable(st, ro, variable, parameter as u8, available)
         },
     }
-}
-
-/// `StationScopeResolver::GetVariable`, for the C++ scope.
-///
-/// # Safety
-/// As [`get_variable`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_variable(
-    scope: *mut StationScopeResolver,
-    ro: *mut ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_variable(scope, ro, variable, parameter, available) }
 }
 
 /// `Debug(grf, 1, "Unhandled station variable 0x{:X}", variable)`, `available = false` and
@@ -1579,26 +1532,6 @@ unsafe fn station_resolver_object_body(
     }
 }
 
-/// `StationResolverObject::StationResolverObject`'s body, for the C++ object's constructor.
-///
-/// # Safety
-/// As [`station_resolver_object_body`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_resolver_object(
-    ro: *mut ResolverObject,
-    station_scope: *mut StationScopeResolver,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { station_resolver_object_body(ro, station_scope) };
-}
-
-/// The holder of the C++ `StationResolverObject` `ro`'s town scope.
-pub(crate) fn native_town_holder(ro: *mut c_void) -> NativeTownHolder {
-    let s = services();
-    NativeTownHolder::new(ro, s.existing_town, s.make_town)
-}
-
 /// `StationResolverObject::GetTown`: get the town scope associated with a station, if it
 /// exists. On the first call, the town scope is created (if possible), in `holder`.
 ///
@@ -1627,20 +1560,6 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     Some(holder.emplace(t, st.is_null()))
 }
 
-/// `StationResolverObject::GetTown`, for the C++ object.
-///
-/// # Safety
-/// Live C++ station resolver `ro` whose scope's record is `station_scope`.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_town_scope(
-    station_scope: *const StationScopeResolver,
-    ro: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: The caller's contract.
-    unsafe { get_town(station_scope, native_town_holder(ro)) }.unwrap_or(ptr::null_mut())
-}
-
 /// `StationResolverObject::GetScope`'s choice: `station_scope` for `VSG_SCOPE_SELF`,
 /// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
 /// `ResolverObject::GetScope`'s `default_scope`.
@@ -1655,28 +1574,6 @@ pub(crate) fn station_get_scope<T>(
         VarSpriteGroupScope::VSG_SCOPE_PARENT => get_town().unwrap_or(default_scope),
         _ => default_scope,
     }
-}
-
-/// `StationResolverObject::GetScope`, for the C++ object's override.
-///
-/// # Safety
-/// Live C++ station resolver `ro`, whose scope is `own` with the record `station_scope`.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_scope(
-    station_scope: *const StationScopeResolver,
-    ro: *mut c_void,
-    own: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    station_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        own,
-        // SAFETY: The caller's contract.
-        || unsafe { get_town(station_scope, native_town_holder(ro)) },
-        default_scope,
-    )
 }
 
 /// `StationResolverObject::GetDebugID`: the local ID of the spec of `station_scope`.
@@ -2195,38 +2092,12 @@ pub(crate) fn trigger_station_randomisation(
     }
 }
 
-/// [`trigger_station_randomisation`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_randomisation(
-    st: *mut BaseStation,
-    tile: u32,
-    trigger: u8,
-    cargo: u8,
-) {
-    trigger_station_randomisation(
-        st,
-        TileIndex::from_base(tile),
-        StationRandomTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo),
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
         cargo,
-        existing_town,
-        make_town,
         shared,
     };
-}
-
-/// `GetStationLayoutKey`, for the C++ callers: axis-independent layout dimensions.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_layout_key(platforms: u8, length: u8) -> u16 {
-    get_station_layout_key(platforms, length)
 }
 
 /// `GetStationLayoutKey`: get the station layout key for a given station layout size.

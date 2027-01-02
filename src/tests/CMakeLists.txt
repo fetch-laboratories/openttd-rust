@@ -16,7 +16,6 @@ add_test_files(
     session.cpp
     service_tables.cpp
     station_service.cpp
-    spiral_iterator_state.cpp
     string_builder.cpp
     string_consumer.cpp
     string_consumer_bytes.cpp
@@ -27,6 +26,4 @@ add_test_files(
     test_window_desc.cpp
     train.cpp
     world_generation_probe.hpp
-    tilearea.cpp
-    utf8.cpp
 )

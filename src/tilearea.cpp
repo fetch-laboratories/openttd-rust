@@ -70,9 +70,3 @@ SpiralTileIterator::SpiralTileIterator(TileIndex center, uint diameter)
 	assert(diameter > 0);
 	this->state = openttd_rust_spiral_square(TileX(center), TileY(center), diameter, Map::SizeX(), Map::SizeY());
 }
-
-SpiralTileIterator::SpiralTileIterator(TileIndex start_north, uint radius, uint w, uint h)
-{
-	assert(radius > 0);
-	this->state = openttd_rust_spiral_hole(TileX(start_north), TileY(start_north), radius, w, h, Map::SizeX(), Map::SizeY());
-}

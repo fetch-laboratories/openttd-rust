@@ -56,38 +56,6 @@ pub unsafe extern "C" fn openttd_rust_decode_utf8(data: *const u8, length: usize
     decode(unsafe { borrow(data, length) })
 }
 
-/// `Utf8View::iterator::operator++` for C++.
-///
-/// # Safety
-/// `data` and `length` meet [`borrow`]'s byte-span contract, and `position < length`; the
-/// facade keeps the original's assertion.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its byte span")]
-pub unsafe extern "C" fn openttd_rust_utf8_next(
-    data: *const u8,
-    length: usize,
-    position: usize,
-) -> usize {
-    // SAFETY: The byte-span contract of this function.
-    next(unsafe { borrow(data, length) }, position)
-}
-
-/// `Utf8View::iterator::operator--` for C++.
-///
-/// # Safety
-/// `data` and `length` meet [`borrow`]'s byte-span contract, and `0 < position <= length`;
-/// the facade keeps the original's assertion.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its byte span")]
-pub unsafe extern "C" fn openttd_rust_utf8_previous(
-    data: *const u8,
-    length: usize,
-    position: usize,
-) -> usize {
-    // SAFETY: The byte-span contract of this function.
-    previous(unsafe { borrow(data, length) }, position)
-}
-
 /// #736: original `utf8-comparison.cpp` codec, view and consumer observations, frozen from
 /// the unchanged original (see `utf8/comparison-oracle.txt`) and replayed on the Rust codec.
 #[cfg(test)]

@@ -66,4 +66,73 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn str_trim_view_vectors() {
+        const CASES: [(&[u8], &[u8], TrimResult); 7] = [
+            (
+                b"a",
+                b"a",
+                TrimResult {
+                    offset: 0,
+                    length: 1,
+                },
+            ),
+            (
+                b"  a",
+                b"a",
+                TrimResult {
+                    offset: 2,
+                    length: 1,
+                },
+            ),
+            (
+                b"a  ",
+                b"a",
+                TrimResult {
+                    offset: 0,
+                    length: 1,
+                },
+            ),
+            (
+                b"  a   ",
+                b"a",
+                TrimResult {
+                    offset: 2,
+                    length: 1,
+                },
+            ),
+            (
+                b"  a  b  c  ",
+                b"a  b  c",
+                TrimResult {
+                    offset: 2,
+                    length: 7,
+                },
+            ),
+            (
+                b"   ",
+                b"",
+                TrimResult {
+                    offset: 0,
+                    length: 0,
+                },
+            ),
+            (
+                b"  \r\x0c\t  ",
+                b"",
+                TrimResult {
+                    offset: 0,
+                    length: 0,
+                },
+            ),
+        ];
+        for (input, expected, expected_offsets) in CASES {
+            assert_eq!(trim_view(input, WHITESPACE_NO_NEWLINE), expected);
+            assert_eq!(
+                trim_view_offsets(input, WHITESPACE_NO_NEWLINE),
+                expected_offsets
+            );
+        }
+    }
 }

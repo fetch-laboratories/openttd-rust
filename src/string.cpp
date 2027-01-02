@@ -130,33 +130,6 @@ bool StrValid(std::span<const char> str)
 }
 
 /**
- * Trim the spaces from given string in place, i.e. the string buffer that
- * is passed will be modified whenever spaces exist in the given string.
- * When there are spaces at the begin, the whole string is moved forward
- * and when there are spaces at the back the '\0' termination is moved.
- * @param str The string to perform the in place trimming on.
- */
-void StrTrimInPlace(std::string &str)
-{
-	auto set = StringConsumer::WHITESPACE_NO_NEWLINE;
-	auto result = openttd_rust_bytes_trim(reinterpret_cast<const uint8_t *>(str.data()), str.size(),
-		reinterpret_cast<const uint8_t *>(set.data()), set.size());
-	if (result.length == 0) {
-		str.clear();
-		return;
-	}
-	str.erase(0, result.offset);
-	str.erase(result.length);
-}
-
-std::string_view StrTrimView(std::string_view str, std::string_view characters_to_trim)
-{
-	auto result = openttd_rust_bytes_trim(reinterpret_cast<const uint8_t *>(str.data()), str.size(),
-		reinterpret_cast<const uint8_t *>(characters_to_trim.data()), characters_to_trim.size());
-	return result.length == 0 ? std::string_view{} : str.substr(result.offset, result.length);
-}
-
-/**
  * Compares two string( view)s, while ignoring the case of the characters.
  * @param str1 The first string.
  * @param str2 The second string.
@@ -172,17 +145,6 @@ int StrCompareIgnoreCase(std::string_view str1, std::string_view str2)
 		? str1.substr(str2.size()).compare(std::string_view{})
 		: std::string_view{}.compare(str2.substr(str1.size()));
 	return openttd_rust_str_compare_ignore_case(RustBytes(str1), str1.size(), RustBytes(str2), str2.size(), CHAR_MIN < 0, length_order);
-}
-
-/**
- * Compares two string( view)s for equality, while ignoring the case of the characters.
- * @param str1 The first string.
- * @param str2 The second string.
- * @return True iff both strings are equal, barring the case of the characters.
- */
-bool StrEqualsIgnoreCase(std::string_view str1, std::string_view str2)
-{
-	return openttd_rust_str_equals_ignore_case(RustBytes(str1), str1.size(), RustBytes(str2), str2.size(), CHAR_MIN < 0) != 0;
 }
 
 /**
@@ -232,21 +194,4 @@ int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garb
 [[nodiscard]] bool StrNaturalContainsIgnoreCase(std::string_view str, std::string_view value)
 {
 	return openttd_rust_str_natural_contains_ignore_case(RustByteSpan(str), RustByteSpan(value)) != 0;
-}
-
-
-/**
- * Convert a hex-string to a byte-array, while validating it was actually hex.
- *
- * @param hex The hex-string to convert.
- * @param bytes The byte-array to write the result to.
- *
- * @note The length of the hex-string has to be exactly twice that of the length
- * of the byte-array, otherwise conversion will fail.
- *
- * @return True iff the hex-string was valid and the conversion succeeded.
- */
-bool ConvertHexToBytes(std::string_view hex, std::span<uint8_t> bytes)
-{
-	return openttd_rust_bytes_hex_decode(reinterpret_cast<const uint8_t *>(hex.data()), hex.size(), bytes.data(), bytes.size()) != 0;
 }

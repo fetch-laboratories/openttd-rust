@@ -16,11 +16,6 @@
 extern "C" {
 #endif
 
-typedef struct {
-	size_t offset;
-	size_t length;
-} OpenTTDRustByteTrim;
-
 /** Read-only spans are initialized bytes in one live allocation each, empty spans permit NULL, and
  * shared spans may overlap. Case mapping keeps native toupper(char), including negative chars
  * outside portable C's domain; signed_char is the native char sign. length_order supplies the C++
@@ -35,25 +30,10 @@ uint8_t openttd_rust_str_contains_ignore_case(const uint8_t *str, size_t str_len
 uint8_t openttd_rust_str_ends_with_ignore_case(const uint8_t *str, size_t str_length, const uint8_t *suffix, size_t suffix_length, uint8_t signed_char);
 
 /** The span and locale contract of openttd_rust_str_compare_ignore_case. */
-uint8_t openttd_rust_str_equals_ignore_case(const uint8_t *left, size_t left_length, const uint8_t *right, size_t right_length, uint8_t signed_char);
-
-/** The span and locale contract of openttd_rust_str_compare_ignore_case. */
 uint8_t openttd_rust_str_starts_with_ignore_case(const uint8_t *str, size_t str_length, const uint8_t *prefix, size_t prefix_length, uint8_t signed_char);
 
 /** Readable input and exclusive initialized output are disjoint; output is 2*length bytes. */
 void openttd_rust_bytes_hex_encode(const uint8_t *data, size_t length, uint8_t *output);
-
-/**
- * Initialized readable input and live writable output may overlap, without other
- * accesses during the call. Output may be uninitialized except bytes also read
- * through input. Both nibbles are read before each write; earlier writes affect later
- * reads. Bad lengths write nothing; invalid pairs preserve prior writes. No Rust
- * references alias these spans. Empty spans allow NULL, length <= PTRDIFF_MAX.
- */
-uint8_t openttd_rust_bytes_hex_decode(const uint8_t *hex, size_t length, uint8_t *output, size_t output_length);
-
-/** Zero length means default null-data view; otherwise take source.substr(offset,length). */
-OpenTTDRustByteTrim openttd_rust_bytes_trim(const uint8_t *data, size_t length, const uint8_t *set, size_t set_length);
 
 #ifdef __cplusplus
 }

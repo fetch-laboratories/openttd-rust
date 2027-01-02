@@ -31,8 +31,6 @@
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
-		.existing_town = [](void *r) noexcept -> void * { auto &town = static_cast<AirportResolverObject *>(static_cast<ResolverObject *>(r))->town_scope; return town.has_value() ? &*town : nullptr; },
-		.make_town = [](void *object, Town *t, bool readonly) noexcept -> void * { auto &r = *static_cast<ResolverObject *>(object); return &static_cast<AirportResolverObject &>(r).town_scope.emplace(r, t, readonly); },
 		.shared = &GetRustSharedServices(),
 		.vehicles = &GetRustVehicleServices(),
 	};
@@ -47,50 +45,8 @@ template class NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
 static_assert(NUM_AIRPORTS == 128 && NEW_AIRPORT_OFFSET == 10 && AT_INVALID == 254 && INVALID_AIRPORTTILE == 256 && NEW_AIRPORTTILE_OFFSET == 74);
 
-GrfSpecFeature AirportResolverObject::GetFeature() const
-{
-	return GSF_AIRPORTS;
-}
-
-uint32_t AirportResolverObject::GetDebugID() const
-{
-	return this->airport_scope.state.spec->grf_prop.local_id;
-}
-
 AirportScopeResolver::AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout)
 	: ScopeResolver(ro)
 {
 	openttd_rust_airport_scope_new(&this->state, tile.base(), StationRecordOrNull(st), spec, layout);
-}
-
-/**
- * Get the town scope associated with a station, if it exists.
- * On the first call, the town scope is created (if possible).
- * @return Town scope, if available.
- */
-TownScopeResolver *AirportResolverObject::GetTown()
-{
-	return openttd_rust_airport_town(&this->airport_scope.state, this);
-}
-
-ScopeResolver *AirportResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
-{
-	return openttd_rust_airport_scope(&this->airport_scope.state, this, &this->airport_scope, &this->default_scope, scope);
-}
-
-/**
- * Constructor of the airport resolver.
- * @param tile %Tile for the callback, only valid for airporttile callbacks.
- * @param st %Station of the airport for which the callback is run, or \c nullptr for build gui.
- * @param spec AirportSpec for which the callback is run.
- * @param layout Layout of the airport to build.
- * @param callback Callback ID.
- * @param param1 First parameter (var 10) of the callback.
- * @param param2 Second parameter (var 18) of the callback.
- */
-AirportResolverObject::AirportResolverObject(TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout,
-		CallbackID callback, uint32_t param1, uint32_t param2)
-	: ResolverObject(spec->grf_prop.grffile, callback, param1, param2), airport_scope(*this, tile, st, spec, layout)
-{
-	openttd_rust_airport_resolver_object(this->CommonState(), &this->airport_scope.state);
 }

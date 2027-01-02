@@ -12,7 +12,6 @@
 #ifndef UTF8_HPP
 #define UTF8_HPP
 
-#include <iterator>
 #include "bitmath_func.hpp"
 #include "../rust/utf8_ffi.h"
 
@@ -27,88 +26,5 @@
 	auto decoded = openttd_rust_decode_utf8(reinterpret_cast<const uint8_t *>(buf.data()), buf.size());
 	return {decoded.length, static_cast<char32_t>(decoded.codepoint)};
 }
-
-/**
- * Constant span of UTF-8 encoded data.
- */
-class Utf8View {
-	std::string_view src;
-public:
-	Utf8View() = default;
-	Utf8View(std::string_view src) : src(src) {}
-
-	/**
-	 * Bidirectional input iterator over codepoints.
-	 *
-	 * If invalid encodings are present:
-	 * - the iterator will skip overlong encodings, and
-	 * - dereferencing returns a placeholder char '?'.
-	 */
-	class iterator {
-		std::string_view src;
-		size_t position = 0;
-	public:
-		using value_type = char32_t;
-		using difference_type = std::ptrdiff_t;
-		using iterator_category = std::bidirectional_iterator_tag;
-		using pointer = void;
-		using reference = void;
-
-		iterator() = default;
-		iterator(std::string_view src, size_t position) : src(src), position(position) {}
-
-		size_t GetByteOffset() const
-		{
-			return this->position;
-		}
-
-		bool operator==(const iterator &rhs) const
-		{
-			assert(this->src.data() == rhs.src.data());
-			return this->position == rhs.position;
-		}
-
-		std::strong_ordering operator<=>(const iterator &rhs) const
-		{
-			assert(this->src.data() == rhs.src.data());
-			return this->position <=> rhs.position;
-		}
-
-		char32_t operator*() const
-		{
-			assert(this->position < this->src.size());
-			auto [len, c] = DecodeUtf8(this->src.substr(this->position));
-			return len > 0 ? c : '?';
-		}
-
-		iterator& operator++();
-
-		iterator operator++(int)
-		{
-			iterator result = *this;
-			++*this;
-			return result;
-		}
-
-		iterator& operator--();
-
-		iterator operator--(int)
-		{
-			iterator result = *this;
-			--*this;
-			return result;
-		}
-	};
-
-	iterator begin() const
-	{
-		return iterator(this->src, 0);
-	}
-
-	iterator end() const
-	{
-		return iterator(this->src, this->src.size());
-	}
-};
 
 #endif /* UTF8_HPP */

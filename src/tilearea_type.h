@@ -182,12 +182,7 @@ public:
 	using reference = void;
 
 	SpiralTileIterator(TileIndex center, uint diameter);
-	SpiralTileIterator(TileIndex start_north, uint radius, uint w, uint h);
 
-	bool operator==(const SpiralTileIterator &rhs) const
-	{
-		return openttd_rust_spiral_equal(this->state, rhs.state) != 0;
-	}
 	bool operator==(const std::default_sentinel_t &) const { return this->IsEnd(); }
 
 	TileIndex operator*() const
@@ -200,13 +195,6 @@ public:
 		assert(!this->IsEnd());
 		this->state = openttd_rust_spiral_advance(this->state, Map::SizeX(), Map::SizeY());
 		return *this;
-	}
-
-	SpiralTileIterator operator++(int)
-	{
-		SpiralTileIterator result = *this;
-		++*this;
-		return result;
 	}
 
 private:
@@ -248,32 +236,6 @@ public:
 	 * @note This constructor uses a "diameter", unlike the other constructor using a "radius".
 	 */
 	SpiralTileSequence(TileIndex center, uint diameter) : start(center, diameter) {}
-
-	/**
-	 * Generate TileIndices for a rectangular area with an optional rectangular hole in the center.
-	 * The TileIndices will be sorted by increasing distance from the center (hole).
-	 *
-	 * Example for radius=2, w=2, h=1, [ ] is "start_north":
-	 *            1
-	 *          1   1
-	 *        1  [0]  1
-	 *      1   0   0   1
-	 *    1   0   H   0   1
-	 *  1   0   H   0   1
-	 *    1   0   0   1
-	 *      1   0   1
-	 *        1   1
-	 *          1
-	 * The sequence starts with the "0" tiles, and continues with the shells around it.
-	 *
-	 * @param start_north Tile directly north from the center hole.
-	 * @param radius Radial distance between outer rectangle and center hole.
-	 * @param w Width of the inner rectangular hole.
-	 * @param h Height of the inner rectangular hole.
-	 * @pre radius > 0
-	 * @note This constructor uses a "radius", unlike the other constructor using a "diameter".
-	 */
-	SpiralTileSequence(TileIndex start_north, uint radius, uint w, uint h) : start(start_north, radius, w, h) {}
 
 	SpiralTileIterator begin() const { return start; }
 	std::default_sentinel_t end() const { return std::default_sentinel_t(); }

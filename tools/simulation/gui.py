@@ -602,6 +602,8 @@ class Script:
     # Whether `-ssdl` runs with synchronous SDL audio callbacks (`OPENTTD_GUI_SOUND_TICKS=1`)
     # so `PFE_SOUND` measurements and sound pool allocations populate deterministically.
     sound_ticks: bool = False
+    # Optional semantic assertions run on the final save snapshot.
+    check_save: "Callable[[Path], list[str]] | None" = None
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -5283,14 +5285,91 @@ giant_screenshot = SHIFT+X
             click("waypoint picker: show the used, without the chosen", 499, 98),
             by_console("choose one that is there", "reload_newgrfs"),
             click("join window: build it apart, with the other one", 90, 42),
+            # Build 3 parallel X-axis tracks under a bridge: 3-platform Signpost falls back to
+            # default pieces (0, 2, 0) and fails under the bridge, while 2-platform Signpost uses
+            # its custom bridgeable layout (pieces 0 and 6) and succeeds.
+            together(
+                "rail along X: three parallel tracks for bridgeable waypoint check",
+                key("", "2"),
+                drag("", tile_at(1, 5), tile_at(3, 5)),
+                drag("", tile_at(1, 6), tile_at(3, 6)),
+                drag("", tile_at(1, 7), tile_at(3, 7)),
+            ),
+            key("rail toolbar: choose the bridge", "b"),
+            drag(
+                "main view: drag a bridge across the three tracks",
+                tile_at(2, 4),
+                tile_at(2, 8),
+            ),
+            click("bridges: choose the first bridge", 500, 383),
+            click("rail toolbar: choose the waypoint", 452, 49),
+            click("waypoint picker: choose Picker posts", 352, 116),
+            click("waypoint picker: choose Signpost", 470, 132),
+            drag(
+                "main view: 3-platform Signpost fails under bridge",
+                tile_at(2, 5),
+                tile_at(2, 7),
+            ),
+            drag(
+                "main view: 2-platform custom Signpost succeeds under bridge",
+                tile_at(2, 5),
+                tile_at(2, 6),
+            ),
         ),
-        ("CmdBuildRailStation", "CmdBuildRailWaypoint"),
+        ("CmdBuildRailStation", "CmdBuildRailWaypoint", "CmdBuildBridge"),
         save=LATER_SAVE,
         additions=Additions(),
         pickers="all",
         changes={"PATS": {0: {"construction.command_pause_level": 3}}},
         settings={"gui": {"newgrf_developer_tools": "true"}},
         files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
+        check_save=lambda path: _check_rail_joining_waypoints(path),
+    ),
+    # Reloading a save whose rail station holds a reordered active GRF spec (slot 1) and a
+    # missing GRF spec (slot 2) rebinds slot 1 by `(grfid, localidx)`, resolves cargo-dependent
+    # real sprite groups with `DivByStationSize` on both sides of `cargo_threshold`, skips reserved
+    # slot 2 to allocate slot 3 when joining a second spec, and then removes the NewGRF live so
+    # `ReloadNewGRFData` must clear populated `cached_anim_triggers` and `cached_cargo_triggers`
+    # before unpausing through tile-loop and cargo activity.
+    "gui-station-definitions-reload": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar by autorail's key", "a"), 62, 22),
+            key("rail toolbar: choose the station", "9"),
+            together(
+                "station picker: select Endless hall (local 1, first in Picker halls)",
+                click("", 352, 116),
+                click("", 470, 132),
+            ),
+            click("main view: join local 1 tile to STNN[29]", *tile_at(4, -2)),
+            key("close the rail toolbar", "delete"),
+            choose("settings menu: open NewGRF settings", (52, 11), 58),
+            click("active: select newgrf-pickers to remove", 150, 122),
+            click("active: remove newgrf-pickers", 133, 210),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer Yes to reload NewGRFs", 367, 275),
+            click("NewGRF settings: close after live reload", 78, 52),
+            click(
+                "main toolbar: unpause to exercise tile loop and cargo triggers",
+                10,
+                11,
+                300,
+            ),
+            click("main toolbar: pause", 10, 11),
+        ),
+        ("CmdBuildRailStation", "CmdPause"),
+        save=newgrf_drawing.SAVE,
+        pickers="reordered stations",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"scenario_developer": "true"}},
+        changed_by=newgrf_pickers.reordered_stations_save,
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_station_definitions_reload(path),
     ),
     # Station coverage texts (passengers/non-passengers/all), highlight redraw checks,
     # waypoint coverage adjacency, and SelectStationWindow interactions (hover, scroll,
@@ -5896,9 +5975,19 @@ giant_screenshot = SHIFT+X
             click("airport picker: close it, which ends the tool", 392, 66),
             click("airport toolbar: choose the demolition", 449, 49),
             click("main view: demolish a tile, which takes an airport", *tile_at(4, 1)),
-            drag("main view: demolish an area", tile_at(0, -5), tile_at(6, -4)),
+            drag(
+                "main view: demolish the heliport area",
+                tile_at(5, -4),
+                tile_at(6, -4),
+            ),
             key("airport toolbar: end the demolition by its key", "2"),
             key("airport toolbar: choose the airport before the last", "1"),
+            choose("airport picker: return to small airports", (506, 94), 104),
+            click("airport picker: select Picker field while paused", 464, 265),
+            click(
+                "main view: build Picker field while paused to observe Built callback (0x152)",
+                *tile_at(3, -1),
+            ),
             click("airport toolbar: close it", 392, 29),
         ),
         ("CmdBuildAirport", "CmdClearArea"),
@@ -5925,6 +6014,7 @@ giant_screenshot = SHIFT+X
             **CLEAR_CONSOLE,
             "hotkeys.cfg": "[airtoolbar]\nairport = 1,GLOBAL+J\n",
         },
+        check_save=lambda path: _check_airport_toolbar_animation(path),
     ),
     # Each tool of the waterways toolbar, by its button or its key, on an inlet between two coasts.
     # The toolbar is linked to the one for landscaping.
@@ -17132,6 +17222,98 @@ def _config_problems(script: Script, run_dir: Path) -> list[str]:
     ]
 
 
+def _check_rail_joining_waypoints(save: Path) -> list[str]:
+    """Verify the paired custom-layout bridgeable waypoint outcomes in `gui-rail-joining`:
+    tiles `(79, 41)` and `(79, 42)` hold the 2-platform Signpost pieces `0` and `6`, while
+    `(79, 43)` stayed plain rail after the 3-platform default-layout build failed."""
+    chunks = savegame.read_save(save)
+    mapt, m5, m6 = (chunks[name]["raw"] for name in ("MAPT", "MAP5", "MAPE"))
+    problems: list[str] = []
+    for (x, y), expected_m5 in (((79, 41), 0), ((79, 42), 6)):
+        tile = y * 128 + x
+        tile_type = mapt[tile] >> 4
+        station_type = (m6[tile] >> 3) & 0xF
+        if tile_type != 5 or station_type != 7 or m5[tile] != expected_m5:
+            problems.append(
+                f"waypoint tile ({x}, {y}) expected MP_STATION/RailWaypoint/m5={expected_m5}, "
+                f"got type={tile_type} station_type={station_type} m5={m5[tile]}"
+            )
+    third = 43 * 128 + 79
+    if mapt[third] >> 4 != 1:
+        problems.append(
+            f"third parallel track (79, 43) should stay MP_RAILWAY (1), got {mapt[third] >> 4}"
+        )
+    return problems
+
+
+def _check_airport_toolbar_animation(save: Path) -> list[str]:
+    """Verify both `CBID_AIRPTILE_ANIMATION_TRIGGER` (0x152, Built -> frame 5 while paused)
+    and `CBID_AIRPTILE_ANIMATION_NEXT_FRAME` (0x153, tick -> frame 3) on ATID 74 tiles."""
+    chunks = savegame.read_save(save)
+    mapt, m5, m7 = chunks["MAPT"]["raw"], chunks["MAP5"]["raw"], chunks["MAP7"]["raw"]
+    frames = {
+        m7[tile]
+        for tile in range(len(mapt))
+        if (mapt[tile] >> 4) == 5 and m5[tile] == 74
+    }
+    problems: list[str] = []
+    if 5 not in frames:
+        problems.append(
+            f"expected paused Picker field custom tile at Built frame 5 (0x152), got {sorted(frames)}"
+        )
+    if 3 not in frames:
+        problems.append(
+            f"expected ticked Picker field custom tile at NextFrame 3 (0x153), got {sorted(frames)}"
+        )
+    return problems
+
+
+def _check_station_definitions_reload(save: Path) -> list[str]:
+    """Verify reordered GRF rebinding, missing-slot preservation (slot 2), next-slot
+    allocation (slot 3), and cleared cargo/animation triggers after live GRF removal."""
+    chunks = savegame.read_save(save)
+    st29 = savegame.rows(chunks, "STNN")[newgrf_pickers.REORDERED_STATION]
+    grfid = int.from_bytes(newgrf_pickers.GRFID, "little")
+    missing = int.from_bytes(newgrf_pickers.MISSING_GRFID, "little")
+    problems: list[str] = []
+    for slot, expected in (
+        (1, (grfid, 0)),
+        (2, (missing, 0)),
+        (3, (grfid, 1)),
+    ):
+        actual = (
+            st29.get(f"speclist[{slot}]/grfid"),
+            st29.get(f"speclist[{slot}]/localidx"),
+        )
+        if actual != expected:
+            problems.append(
+                f"STNN[29] speclist[{slot}] expected {expected}, got {actual}"
+            )
+    m4 = chunks["M3HI"]["raw"]
+    for label, tile, expected in (
+        ("rebound (65, 20)", newgrf_pickers.REORDERED_TILE, 1),
+        ("missing (65, 21)", newgrf_pickers.REORDERED_MISSING_TILE, 2),
+        ("joined (66, 20)", newgrf_pickers.REORDERED_JOIN_TILE, 3),
+    ):
+        if m4[tile] != expected:
+            problems.append(f"{label} expected M3HI={expected}, got {m4[tile]}")
+    waiting = st29.get("normal[0]/base[0]/waiting_triggers", 0)
+    if waiting:
+        problems.append(
+            f"STNN[29] waiting_triggers expected 0 after live GRF removal, got {waiting}"
+        )
+    animated = set(savegame.rows(chunks, "ANIT")[0]["tiles"])
+    if newgrf_pickers.REORDERED_JOIN_TILE not in animated:
+        problems.append("joined local-1 tile (66, 20) not animated in ANIT")
+    for label, tile in (
+        ("rebound local-0 tile (65, 20)", newgrf_pickers.REORDERED_TILE),
+        ("missing-GRF tile (65, 21)", newgrf_pickers.REORDERED_MISSING_TILE),
+    ):
+        if tile in animated:
+            problems.append(f"{label} unexpectedly animated in ANIT")
+    return problems
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -17341,7 +17523,17 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
             f"{mode}: {problem}"
             for problem in original_problems(name, run["dir"], mode)
         ]
+        if script.check_save is not None and run["snapshots"]:
+            result["problems"] += [
+                f"{mode}/save: {problem}"
+                for problem in script.check_save(run["snapshots"][-1])
+            ]
         return
+    if script.check_save is not None and run["snapshots"]:
+        result["problems"] += [
+            f"{mode}/candidate-save: {problem}"
+            for problem in script.check_save(run["snapshots"][-1])
+        ]
     # Coverage hands the reference run to both roles.
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
@@ -17463,4 +17655,8 @@ def main() -> int:
         print(line)
     for problem in original_problems(name, run["dir"], "snapshots"):
         print(f"PROBLEM {problem}")
+    check_save = SCRIPTS[name].check_save
+    if check_save is not None and run["snapshots"]:
+        for problem in check_save(run["snapshots"][-1]):
+            print(f"PROBLEM save: {problem}")
     return os.EX_OK

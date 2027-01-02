@@ -1,13 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /**
- * The cargo packets and road stops a fixture makes, reads and deletes, in both roles. The
+ * The cargo packets a fixture makes, reads and deletes, in both roles. The
  * original's are C++ pool items with constructors, destructors and member functions; the
- * candidate's are Rust records (cargo_storage.rs, roadstop_base.rs) of Rust's pools. Both roles
+ * candidate's are Rust records (cargo_storage.rs) of Rust's pool. Both roles
  * get one name for each operation the consoles use: FixtureNewPacket is `new`,
- * FixtureDeletePacket `delete`, FixtureCanAllocatePackets CanAllocateItem, FixturePacketSource
- * CargoPacket::GetSource, FixtureRoadStops RoadStop::Iterate, FixtureStopEntry
- * RoadStop::GetEntry, FixtureLeaveStop RoadStop::Leave, and FixtureTruncateCargo empties a station's cargo list. The candidate's
- * production functions serve wherever C++ has one. The header retires with its last user (#736).
+ * FixtureDeletePacket `delete`, FixtureCanAllocatePackets CanAllocateItem, and FixturePacketSource
+ * CargoPacket::GetSource. The candidate's production functions serve wherever C++ has one.
+ * The header retires with its last user (#736).
  */
 #ifndef CARGO_POOL_FIXTURE_HPP
 #define CARGO_POOL_FIXTURE_HPP
@@ -15,17 +14,10 @@
 #include "roadstop_base.h"
 #include "station_base.h"
 #include "vehicle_base.h"
-/** One entry point of a drive-through road stop. */
-struct FixtureEntry {
-	int length;   ///< RoadStop::Entry::GetLength
-	int occupied; ///< RoadStop::Entry::GetOccupied
-};
 #ifdef WITH_RUST
 #include "rust/pool.hpp"
 #include "rust/services_ffi.h"
 #include "rust/vehicle_services.h"
-#include "rust/road_stop_ffi.h"
-#include "roadveh.h"
 extern "C" {
 void openttd_test_cargo_packet_delete(CargoPacket *);
 }
@@ -41,18 +33,6 @@ inline CargoPacket *FixtureNewPacket(StationID first, uint16_t count, Source sou
 }
 inline void FixtureDeletePacket(CargoPacket *cp) { openttd_test_cargo_packet_delete(cp); }
 inline Source FixturePacketSource(const CargoPacket *cp) { return {cp->source_id, static_cast<SourceType>(cp->source_type)}; }
-inline auto FixtureRoadStops()
-{
-	static const RustPoolView<RoadStop, RoadStopID> pool{openttd_rust_road_stop_pool()};
-	return pool.Iterate();
-}
-inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir)
-{
-	const OpenTTDRoadStopEntry &entry = dir >= DIAGDIR_SW ? rs->entries->west : rs->entries->east;
-	return {entry.length, entry.occupied};
-}
-inline void FixtureLeaveStop(RoadStop *, RoadVehicle *v) { openttd_rust_road_stop_leave(&GetRustSharedServices(), RustVehicle(v), v->GetRustState()); }
-inline void FixtureTruncateCargo(const StationCargoList &cargo) { openttd_rust_station_cargo_list_truncate(cargo.RustOwner(), UINT_MAX); }
 #else
 using RoadStopStatusFlag = RoadStop::RoadStopStatusFlag;
 inline bool FixtureCanAllocatePackets(size_t count = 1) { return CargoPacket::CanAllocateItem(count); }
@@ -60,9 +40,5 @@ inline CargoPacket *FixtureNewPacket(uint16_t count, uint16_t periods, StationID
 inline CargoPacket *FixtureNewPacket(StationID first, uint16_t count, Source source) { return new CargoPacket(first, count, source); }
 inline void FixtureDeletePacket(CargoPacket *cp) { delete cp; }
 inline Source FixturePacketSource(const CargoPacket *cp) { return cp->GetSource(); }
-inline auto FixtureRoadStops() { return RoadStop::Iterate(); }
-inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir) { return {rs->GetEntry(dir).GetLength(), rs->GetEntry(dir).GetOccupied()}; }
-inline void FixtureLeaveStop(RoadStop *rs, RoadVehicle *v) { rs->Leave(v); }
-template <class T> void FixtureTruncateCargo(T &cargo) { cargo.Truncate(); }
 #endif
 #endif /* CARGO_POOL_FIXTURE_HPP */

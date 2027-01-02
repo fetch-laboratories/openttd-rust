@@ -62,7 +62,6 @@
 #include "rust/script_list_table.h"
 #include "rust/spiral_ffi.h"
 #include "rust/station_service_ffi.h"
-#include "rust/station_association_ffi.h"
 #include "newgrf_debug.h"
 #include "newgrf_station.h"
 #include "newgrf_roadstop.h"
@@ -178,22 +177,17 @@ static void Calls()
 	auto decoded = openttd_rust_decode_utf8(utf8.bytes, utf8.length);
 	CHECK(decoded.length == 4 && decoded.codepoint == 0x1F600);
 	CHECK(openttd_rust_decode_utf8(nullptr, 0).length == 0);
-	CHECK(openttd_rust_utf8_next(utf8.bytes, utf8.length, 0) == 4);
-	CHECK(openttd_rust_utf8_previous(utf8.bytes, utf8.length, 4) == 0);
 	auto bound = openttd_rust_consumer_bound(31, 7, SIZE_MAX);
 	CHECK(bound.length == 24 && bound.position == 31 && bound.shortfall == 0);
 	auto match = openttd_rust_consumer_prefix(nullptr, 0, nullptr, 0);
 	CHECK(match.length == 0 && match.matched == 1);
 	CHECK(openttd_rust_consumer_find(bytes.data(), bytes.size(), utf8.bytes, 1) == SIZE_MAX);
-	auto trimmed = openttd_rust_bytes_trim(nullptr, 0, nullptr, 0);
-	CHECK(trimmed.offset == 0 && trimmed.length == 0);
 	CHECK(openttd_rust_str_compare_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>, 0) == 0);
 	CHECK(openttd_rust_str_contains_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
 	CHECK(openttd_rust_str_ends_with_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
-	CHECK(openttd_rust_str_equals_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
 	CHECK(openttd_rust_str_starts_with_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
 	auto spiral = openttd_rust_spiral_square(10, 10, 3, 32, 32);
-	CHECK(openttd_rust_spiral_equal(spiral, spiral) == 1 && openttd_rust_spiral_end(spiral) == 0);
+	CHECK(openttd_rust_spiral_end(spiral) == 0);
 	spiral = openttd_rust_spiral_advance(spiral, 32, 32);
 	CHECK(openttd_rust_spiral_end(spiral) == 0);
 	CHECK(openttd_rust_get_partial_pixel_z(3, 12, 0) == 0);
@@ -258,7 +252,7 @@ static void Locale()
 	CHECK(expected == 0xE9); // A real non-C mapping is required to distinguish locale state.
 #endif
 	/* Rust compares through the toupper of the same locale state. */
-	CHECK(openttd_rust_str_equals_ignore_case(&byte, 1, &expected, 1, 0) != 0);
+	CHECK(openttd_rust_str_compare_ignore_case(&byte, 1, &expected, 1, 0, 0) == 0);
 	std::printf("shared_locale %s lower_C9 %u\n", std::setlocale(LC_CTYPE, nullptr), static_cast<unsigned>(expected));
 	CHECK(std::setlocale(LC_CTYPE, "C") != nullptr);
 #ifdef _WIN32

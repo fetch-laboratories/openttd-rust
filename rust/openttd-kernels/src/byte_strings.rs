@@ -192,13 +192,6 @@ fn convert_hex_to_bytes(
     true
 }
 
-pub use openttd_core::byte_strings::TrimResult;
-
-/// `StrTrimView`: return the retained substring or a default null view.
-fn str_trim_view(bytes: &[u8], set: &[u8]) -> TrimResult {
-    openttd_core::byte_strings::trim_view_offsets(bytes, set)
-}
-
 /// `ConvertHexNibbleToByte`: a hex digit, or no value for the original -1.
 fn convert_hex_nibble_to_byte(byte: u8) -> Option<u8> {
     match byte {
@@ -239,24 +232,6 @@ pub unsafe extern "C" fn openttd_rust_str_compare_ignore_case(
     // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
     let (left, right) = unsafe { (borrowed(left, left_length), borrowed(right, right_length)) };
     str_compare_ignore_case(left, right, signed_char != 0, length_order)
-}
-
-/// `StrEqualsIgnoreCase` using native toupper(char).
-///
-/// # Safety
-/// The spans and locale follow `openttd_rust_str_compare_ignore_case`'s contract.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_str_equals_ignore_case(
-    left: *const u8,
-    left_length: usize,
-    right: *const u8,
-    right_length: usize,
-    signed_char: u8,
-) -> u8 {
-    // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
-    let (left, right) = unsafe { (borrowed(left, left_length), borrowed(right, right_length)) };
-    u8::from(str_equals_ignore_case(left, right, signed_char != 0))
 }
 
 /// `StrStartsWithIgnoreCase` using native toupper(char).
@@ -334,71 +309,19 @@ pub unsafe extern "C" fn openttd_rust_bytes_hex_encode(
     format_array_as_hex(bytes, output);
 }
 
-/// Decode hex sequentially, preserving partial writes and legal overlapping views.
-///
-/// # Safety
-/// Nonempty hex is initialized readable bytes; output is writable and may be uninitialized
-/// except bytes also read through overlapping input. Both nibbles are read before each write,
-/// and later reads see earlier writes, as in C++. Empty spans permit null; spans follow
-/// `byte_strings_ffi.h`'s live-allocation, extent and exclusive-access contract.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bytes_hex_decode(
-    hex: *const u8,
-    length: usize,
-    output: *mut u8,
-    output_length: usize,
-) -> u8 {
-    u8::from(convert_hex_to_bytes(
-        length,
-        output_length,
-        // SAFETY: The core reads only the validated caller input extent.
-        |index| unsafe { hex.add(index).read() },
-        // SAFETY: Each output index is within the live writable extent. All
-        // reads of its input pair finish first, including for overlapping views.
-        |index, byte| unsafe { output.add(index).write(byte) },
-    ))
-}
-
-/// Return byte-set trim offsets without allocating or retaining views.
-///
-/// # Safety
-/// Both spans have the readable shared-span contract of
-/// `openttd_rust_str_compare_ignore_case`,
-/// allowing read-only overlap and null for empty. No pointer is retained; panic
-/// aborts and this ABI never unwinds.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bytes_trim(
-    data: *const u8,
-    length: usize,
-    set: *const u8,
-    set_length: usize,
-) -> TrimResult {
-    // SAFETY: Caller supplies two immutable live spans for this call.
-    let (bytes, set) = unsafe { (borrowed(data, length), borrowed(set, set_length)) };
-    str_trim_view(bytes, set)
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRustByteTrim" ["probe"] => TrimResult {
-        offset,
-        length,
-    };
-}
-
 #[cfg(all(test, target_os = "linux", target_env = "gnu"))]
 mod comparison_tests {
     //! Original-only `byte-strings-comparison.cpp` observations (#736 U) through the
-    //! production exports, under each captured glibc locale; see the oracle header.
+    //! production exports and internal Rust bodies, under each captured glibc locale; see the
+    //! oracle header.
     use super::{
-        openttd_rust_bytes_hex_decode, openttd_rust_bytes_hex_encode, openttd_rust_bytes_trim,
-        openttd_rust_str_compare_ignore_case, openttd_rust_str_contains_ignore_case,
-        openttd_rust_str_ends_with_ignore_case, openttd_rust_str_equals_ignore_case,
+        openttd_rust_bytes_hex_encode, openttd_rust_str_compare_ignore_case,
+        openttd_rust_str_contains_ignore_case, openttd_rust_str_ends_with_ignore_case,
         openttd_rust_str_starts_with_ignore_case,
     };
     use crate::oracle;
+    use openttd_core::byte_strings::trim_view_offsets;
+    use std::cell::Cell;
     use std::collections::HashSet;
     use std::ffi::{CStr, c_char, c_int};
     use std::fmt::Write as _;
@@ -581,11 +504,17 @@ mod comparison_tests {
     /// this test's live buffers.
     struct Native;
 
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "oracle replay switches the C locale and calls remaining byte-string FFI exports"
+    )]
     impl Native {
         /// Candidate `RustByteCase`: C++ computes the libstdc++ `string_view::compare` length
         /// order (difference clamped to int) for mode 0; Rust maps and compares the bytes.
         fn case(left: &[u8], right: &[u8], mode: u8, signed: bool) -> i32 {
+            if mode == 1 {
+                return i32::from(super::str_equals_ignore_case(left, right, signed));
+            }
             let length_order = if mode != 0 {
                 0
             } else if left.len() >= right.len() {
@@ -607,7 +536,7 @@ mod comparison_tests {
             }
         }
 
-        /// The recorded mode's export: 0 compare, 1 equal, 2 prefix, 3 suffix, 4 contains.
+        /// The recorded mode's export: 0 compare, 2 prefix, 3 suffix, 4 contains.
         ///
         /// # Safety
         /// The spans meet the exports' shared-span contract.
@@ -621,8 +550,7 @@ mod comparison_tests {
             length_order: i32,
         ) -> i32 {
             type Flag = unsafe extern "C" fn(*const u8, usize, *const u8, usize, u8) -> u8;
-            const FLAGS: [Flag; 4] = [
-                openttd_rust_str_equals_ignore_case,
+            const FLAGS: [Flag; 3] = [
                 openttd_rust_str_starts_with_ignore_case,
                 openttd_rust_str_ends_with_ignore_case,
                 openttd_rust_str_contains_ignore_case,
@@ -640,7 +568,7 @@ mod comparison_tests {
                         length_order,
                     )
                 } else {
-                    i32::from(FLAGS[usize::from(mode - 1)](
+                    i32::from(FLAGS[usize::from(mode - 2)](
                         left,
                         left_length,
                         right,
@@ -679,38 +607,23 @@ mod comparison_tests {
                 "decode" => {
                     let size: usize = fields[2].parse().unwrap();
                     let mut backing = vec![0xa5_u8; size + 2];
-                    // SAFETY: Readable hex; the writable span lies strictly inside the backing.
-                    let result = unsafe {
-                        openttd_rust_bytes_hex_decode(
-                            left.as_ptr(),
-                            left.len(),
-                            backing.as_mut_ptr().add(1),
-                            size,
-                        )
-                    };
+                    let result = u8::from(super::hex_as_array(&left, &mut backing[1..=size]));
                     format!("{result} {}", to_hex(&backing))
                 }
                 "overlap" => {
                     let n: Vec<usize> = fields[2..6].iter().map(|f| f.parse().unwrap()).collect();
-                    let base = left.as_mut_ptr();
-                    // SAFETY: Overlapping caller-valid views over one live initialized allocation.
-                    let result = unsafe {
-                        openttd_rust_bytes_hex_decode(base.add(n[0]), n[1], base.add(n[2]), n[3])
-                    };
+                    let cells = Cell::from_mut(left.as_mut_slice()).as_slice_of_cells();
+                    let result = u8::from(super::convert_hex_to_bytes(
+                        n[1],
+                        n[3],
+                        |index| cells[n[0] + index].get(),
+                        |index, byte| cells[n[2] + index].set(byte),
+                    ));
                     format!("{result} {}", to_hex(&left))
                 }
                 "trim" => {
                     let set = from_hex(fields[2]);
-                    // A "-" token is the default null view.
-                    let data = if fields[1] == "-" {
-                        std::ptr::null()
-                    } else {
-                        left.as_ptr()
-                    };
-                    // SAFETY: Two immutable spans (null only when empty).
-                    let r = unsafe {
-                        openttd_rust_bytes_trim(data, left.len(), set.as_ptr(), set.len())
-                    };
+                    let r = trim_view_offsets(&left, &set);
                     if r.length == 0 {
                         "1 - 0 -".to_owned()
                     } else {
@@ -723,37 +636,26 @@ mod comparison_tests {
                     }
                 }
                 "inplace" => {
-                    // StringConsumer::WHITESPACE_NO_NEWLINE.
-                    let set = b"\t\x0b\x0c\r ";
-                    // SAFETY: Two immutable spans.
-                    let r = unsafe {
-                        openttd_rust_bytes_trim(left.as_ptr(), left.len(), set.as_ptr(), set.len())
-                    };
-                    let kept = if r.length == 0 {
-                        &[][..]
-                    } else {
-                        &left[r.offset..r.offset + r.length]
-                    };
-                    to_hex(kept)
+                    crate::network_client::str_trim_in_place(&mut left);
+                    to_hex(&left)
                 }
                 "null" => {
                     let null = std::ptr::null();
-                    // SAFETY: Null empty spans are permitted by every export.
-                    let (cmp, flags, decoded, trim) = unsafe {
+                    // SAFETY: Null empty spans are permitted by every remaining export.
+                    let (cmp, flags) = unsafe {
                         (
                             Self::case_raw(null, 0, null, 0, 0, signed, 0),
-                            [1, 2, 3, 4]
-                                .map(|mode| Self::case_raw(null, 0, null, 0, mode, signed, 0)),
-                            openttd_rust_bytes_hex_decode(null, 0, std::ptr::null_mut(), 0),
-                            openttd_rust_bytes_trim(null, 0, null, 0),
+                            [2, 3, 4].map(|mode| Self::case_raw(null, 0, null, 0, mode, signed, 0)),
                         )
                     };
+                    let equal = i32::from(super::str_equals_ignore_case(&[], &[], signed));
+                    let decoded = u8::from(super::hex_as_array(&[], &mut []));
+                    let trim = trim_view_offsets(&[], &[]);
                     format!(
-                        "{cmp} {} {} {} {} {decoded} {}",
+                        "{cmp} {equal} {} {} {} {decoded} {}",
                         flags[0],
                         flags[1],
                         flags[2],
-                        flags[3],
                         u8::from(trim.length == 0)
                     )
                 }
@@ -799,5 +701,166 @@ mod comparison_tests {
             oracle::check(&o, "records", actual.collect::<Vec<_>>());
         }
         assert!(Native::set_locale(c"C"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        array_as_hex, format_array_as_hex, hex_as_array, native_str_compare_ignore_case,
+        native_str_equals_ignore_case,
+    };
+    use crate::network_client::str_trim_in_place;
+
+    #[test]
+    fn str_compare_ignore_case_strings() {
+        /* Same string, with different cases. */
+        assert_eq!(native_str_compare_ignore_case(b"", b""), 0);
+        assert_eq!(native_str_compare_ignore_case(b"a", b"a"), 0);
+        assert_eq!(native_str_compare_ignore_case(b"a", b"A"), 0);
+        assert_eq!(native_str_compare_ignore_case(b"A", b"a"), 0);
+        assert_eq!(native_str_compare_ignore_case(b"A", b"A"), 0);
+
+        /* Not the same string. */
+        assert!(native_str_compare_ignore_case(b"", b"b") < 0);
+        assert!(native_str_compare_ignore_case(b"a", b"") > 0);
+
+        assert!(native_str_compare_ignore_case(b"a", b"b") < 0);
+        assert!(native_str_compare_ignore_case(b"b", b"a") > 0);
+        assert!(native_str_compare_ignore_case(b"a", b"B") < 0);
+        assert!(native_str_compare_ignore_case(b"b", b"A") > 0);
+        assert!(native_str_compare_ignore_case(b"A", b"b") < 0);
+        assert!(native_str_compare_ignore_case(b"B", b"a") > 0);
+
+        assert!(native_str_compare_ignore_case(b"a", b"aa") < 0);
+        assert!(native_str_compare_ignore_case(b"aa", b"a") > 0);
+    }
+
+    #[test]
+    fn str_compare_ignore_case_subslices() {
+        /* Uses interior subslices of one buffer to catch reads past the slice length. */
+        let base = b"aaAbB";
+
+        /* Same string, with different cases. */
+        assert_eq!(native_str_compare_ignore_case(&base[0..0], &base[1..1]), 0);
+        assert_eq!(native_str_compare_ignore_case(&base[0..1], &base[1..2]), 0);
+        assert_eq!(native_str_compare_ignore_case(&base[0..1], &base[2..3]), 0);
+        assert_eq!(native_str_compare_ignore_case(&base[2..3], &base[1..2]), 0);
+        assert_eq!(native_str_compare_ignore_case(&base[2..3], &base[2..3]), 0);
+
+        /* Not the same string. */
+        assert!(native_str_compare_ignore_case(&base[3..3], &base[3..4]) < 0);
+        assert!(native_str_compare_ignore_case(&base[0..1], &base[0..0]) > 0);
+
+        assert!(native_str_compare_ignore_case(&base[0..1], &base[3..4]) < 0);
+        assert!(native_str_compare_ignore_case(&base[3..4], &base[0..1]) > 0);
+        assert!(native_str_compare_ignore_case(&base[0..1], &base[4..5]) < 0);
+        assert!(native_str_compare_ignore_case(&base[3..4], &base[2..3]) > 0);
+        assert!(native_str_compare_ignore_case(&base[2..3], &base[3..4]) < 0);
+        assert!(native_str_compare_ignore_case(&base[4..5], &base[0..1]) > 0);
+
+        assert!(native_str_compare_ignore_case(&base[0..1], &base[0..2]) < 0);
+        assert!(native_str_compare_ignore_case(&base[0..2], &base[0..1]) > 0);
+    }
+
+    #[test]
+    fn str_equals_ignore_case_strings() {
+        /* Same string, with different cases. */
+        assert!(native_str_equals_ignore_case(b"", b""));
+        assert!(native_str_equals_ignore_case(b"a", b"a"));
+        assert!(native_str_equals_ignore_case(b"a", b"A"));
+        assert!(native_str_equals_ignore_case(b"A", b"a"));
+        assert!(native_str_equals_ignore_case(b"A", b"A"));
+
+        /* Not the same string. */
+        assert!(!native_str_equals_ignore_case(b"", b"b"));
+        assert!(!native_str_equals_ignore_case(b"a", b""));
+        assert!(!native_str_equals_ignore_case(b"a", b"b"));
+        assert!(!native_str_equals_ignore_case(b"b", b"a"));
+        assert!(!native_str_equals_ignore_case(b"a", b"aa"));
+        assert!(!native_str_equals_ignore_case(b"aa", b"a"));
+    }
+
+    #[test]
+    fn str_equals_ignore_case_subslices() {
+        /* Uses interior subslices of one buffer to catch reads past the slice length. */
+        let base = b"aaAb";
+
+        /* Same string, with different cases. */
+        assert!(native_str_equals_ignore_case(&base[0..0], &base[1..1]));
+        assert!(native_str_equals_ignore_case(&base[0..1], &base[1..2]));
+        assert!(native_str_equals_ignore_case(&base[0..1], &base[2..3]));
+        assert!(native_str_equals_ignore_case(&base[2..3], &base[1..2]));
+        assert!(native_str_equals_ignore_case(&base[2..3], &base[2..3]));
+
+        /* Not the same string. */
+        assert!(!native_str_equals_ignore_case(&base[3..3], &base[3..4]));
+        assert!(!native_str_equals_ignore_case(&base[0..1], &base[0..0]));
+        assert!(!native_str_equals_ignore_case(&base[0..1], &base[3..4]));
+        assert!(!native_str_equals_ignore_case(&base[3..4], &base[0..1]));
+        assert!(!native_str_equals_ignore_case(&base[0..1], &base[0..2]));
+        assert!(!native_str_equals_ignore_case(&base[0..2], &base[0..1]));
+    }
+
+    #[test]
+    fn format_array_as_hex_vectors() {
+        assert_eq!(array_as_hex(&[]), b"");
+        assert_eq!(array_as_hex(&[0x12]), b"12");
+        assert_eq!(array_as_hex(&[0x13, 0x38, 0x42, 0xAF]), b"133842AF");
+
+        let mut empty = [];
+        format_array_as_hex(&[], &mut empty);
+        let mut single = [0_u8; 2];
+        format_array_as_hex(&[0x12], &mut single);
+        assert_eq!(&single, b"12");
+        let mut four = [0_u8; 8];
+        format_array_as_hex(&[0x13, 0x38, 0x42, 0xAF], &mut four);
+        assert_eq!(&four, b"133842AF");
+    }
+
+    #[test]
+    fn convert_hex_to_bytes_vectors() {
+        assert!(hex_as_array(b"", &mut []));
+        assert!(!hex_as_array(b"1", &mut []));
+        assert!(!hex_as_array(b"12", &mut []));
+
+        let mut bytes1 = [0xA5_u8; 1];
+        assert!(!hex_as_array(b"1", &mut bytes1));
+        assert!(hex_as_array(b"12", &mut bytes1));
+        assert_eq!(bytes1, [0x12]);
+        assert!(!hex_as_array(b"123", &mut bytes1));
+        assert!(!hex_as_array(b"1g", &mut bytes1));
+        assert!(!hex_as_array(b"g1", &mut bytes1));
+
+        let mut bytes2 = [0xA5_u8; 2];
+        assert!(!hex_as_array(b"12", &mut bytes2));
+        assert!(hex_as_array(b"1234", &mut bytes2));
+        assert_eq!(bytes2, [0x12, 0x34]);
+
+        let mut bytes3 = [0xA5_u8; 8];
+        assert!(hex_as_array(b"123456789abcdef0", &mut bytes3));
+        assert_eq!(bytes3, [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0]);
+
+        bytes3 = [0xA5_u8; 8];
+        assert!(hex_as_array(b"123456789ABCDEF0", &mut bytes3));
+        assert_eq!(bytes3, [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0]);
+    }
+
+    #[test]
+    fn str_trim_in_place_vectors() {
+        const CASES: [(&[u8], &[u8]); 7] = [
+            (b"a", b"a"),
+            (b"  a", b"a"),
+            (b"a  ", b"a"),
+            (b"  a   ", b"a"),
+            (b"  a  b  c  ", b"a  b  c"),
+            (b"   ", b""),
+            (b"  \r\x0c\t  ", b""),
+        ];
+        for (input, expected) in CASES {
+            let mut value = input.to_vec();
+            str_trim_in_place(&mut value);
+            assert_eq!(value, expected);
+        }
     }
 }

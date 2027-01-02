@@ -154,7 +154,7 @@ pub fn at_byte(bytes: &[u8], offset: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, encode, is_utf8_part, next, previous};
+    use super::{Decoded, at_byte, decode, encode, is_utf8_part, next, previous};
 
     #[test]
     fn round_trips_multibyte_and_rejects_out_of_range() {
@@ -168,5 +168,116 @@ mod tests {
         assert_eq!(encode(0x11_0000).length, 0);
         assert_eq!(next(&encoded.bytes[..encoded.length], 0), 3);
         assert_eq!(previous(&encoded.bytes[..encoded.length], 3), 0);
+    }
+
+    #[test]
+    fn utf8_view_empty() {
+        let bytes = b"";
+        assert_eq!(
+            decode(bytes),
+            Decoded {
+                length: 0,
+                codepoint: 0
+            }
+        );
+        assert_eq!(at_byte(bytes, 0), 0);
+    }
+
+    #[test]
+    fn utf8_view_invalid() {
+        /* "\u1234\x80\x80" "a\xFF\x80\x80\x80\x80\x80" "b\xF0" */
+        let bytes = b"\xE1\x88\xB4\x80\x80a\xFF\x80\x80\x80\x80\x80b\xF0";
+        assert_eq!(bytes.len(), 14);
+
+        let expected: [(usize, Decoded); 5] = [
+            (
+                0,
+                Decoded {
+                    length: 3,
+                    codepoint: 0x1234,
+                },
+            ),
+            (
+                5,
+                Decoded {
+                    length: 1,
+                    codepoint: u32::from(b'a'),
+                },
+            ),
+            (
+                6,
+                Decoded {
+                    length: 0,
+                    codepoint: 0,
+                },
+            ),
+            (
+                12,
+                Decoded {
+                    length: 1,
+                    codepoint: u32::from(b'b'),
+                },
+            ),
+            (
+                13,
+                Decoded {
+                    length: 0,
+                    codepoint: 0,
+                },
+            ),
+        ];
+
+        let mut forward = Vec::new();
+        let mut position = 0;
+        while position < bytes.len() {
+            forward.push((position, decode(&bytes[position..])));
+            position = next(bytes, position);
+        }
+        assert_eq!(position, 14);
+        assert_eq!(forward, expected);
+
+        let mut backward = Vec::new();
+        while position > 0 {
+            position = previous(bytes, position);
+            backward.push((position, decode(&bytes[position..])));
+        }
+        assert_eq!(position, 0);
+        backward.reverse();
+        assert_eq!(backward, expected);
+    }
+
+    #[test]
+    fn utf8_view_iterate() {
+        /* "\u1234a\0b\U00012345" */
+        let bytes = b"\xE1\x88\xB4a\0b\xF0\x92\x8D\x85";
+        assert_eq!(bytes.len(), 10);
+
+        let expected: [(usize, usize, u32); 5] = [
+            (0, 3, 0x1234),
+            (3, 1, u32::from(b'a')),
+            (4, 1, 0),
+            (5, 1, u32::from(b'b')),
+            (6, 4, 0x0001_2345),
+        ];
+
+        let mut forward = Vec::new();
+        let mut position = 0;
+        while position < bytes.len() {
+            let decoded = decode(&bytes[position..]);
+            forward.push((position, decoded.length, decoded.codepoint));
+            position = next(bytes, position);
+        }
+        assert_eq!(position, 10);
+        assert_eq!(forward, expected);
+
+        let mut backward = Vec::new();
+        while position > 0 {
+            position = previous(bytes, position);
+            let decoded = decode(&bytes[position..]);
+            backward.push((position, decoded.length, decoded.codepoint));
+        }
+        assert_eq!(position, 0);
+        backward.reverse();
+        assert_eq!(backward, expected);
     }
 }

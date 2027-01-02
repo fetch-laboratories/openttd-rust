@@ -39,9 +39,3 @@ void DeleteAnimatedTile(TileIndex tile, bool immediate) { openttd_rust_animation
 [[maybe_unused]] static const bool _rust_animation_bound = (openttd_rust_animation_exchange(&GetRustAnimationServices()), true);
 [[maybe_unused]] static const bool _rust_station_resolver_bound = (openttd_rust_station_resolver_exchange(&GetStationResolverServices()), true);
 [[maybe_unused]] static const bool _rust_roadstop_resolver_bound = (openttd_rust_roadstop_resolver_exchange(&GetRoadStopResolverServices()), true);
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDRoadStopResolverServices.hpp"
-bool CheckAbi_animated_tile()
-{
-	return AbiServicesComplete(GetRoadStopResolverServices());
-}

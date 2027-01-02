@@ -202,7 +202,6 @@ add_files(
     newgrf.h
     newgrf_airport.cpp
     newgrf_airport.h
-    newgrf_airporttiles.cpp
     newgrf_airporttiles.h
     newgrf_animation_type.h
     newgrf_badge.cpp
@@ -414,9 +413,7 @@ add_files(
     water_map.h
     waypoint.cpp
     waypoint_base.h
-    waypoint_cmd.cpp
     waypoint_cmd.h
-    waypoint_func.h
     widget.cpp
     widget_type.h
     window_func.h

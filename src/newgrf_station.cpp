@@ -46,8 +46,6 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
 		.cargo = CargoStorageServices(),
-		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.shared = &GetRustSharedServices(),
 	};
 
@@ -58,69 +56,7 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 /* Instantiate StationClass. */
 template class NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;
 
-
-/* Station Resolver Functions */
-StationScopeResolver::StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile)
-	: ScopeResolver(ro), tile(state.tile), statspec(state.statspec), cargo_type(state.cargo_type), axis(state.axis)
-{
-	openttd_rust_station_scope_new(&this->state, statspec, StationRecordOrNull(st), tile.base());
-}
-
-/**
- * Get the town scope associated with a station, if it exists.
- * On the first call, the town scope is created (if possible).
- * @return Town scope, if available.
- */
-TownScopeResolver *StationResolverObject::GetTown()
-{
-	return openttd_rust_station_town_scope(&this->station_scope.state, this);
-}
-
-ScopeResolver *StationResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
-{
-	return openttd_rust_station_scope(&this->station_scope.state, this, &this->station_scope, &this->default_scope, scope);
-}
-
-GrfSpecFeature StationResolverObject::GetFeature() const
-{
-	return GSF_STATIONS;
-}
-
-uint32_t StationResolverObject::GetDebugID() const
-{
-	return this->station_scope.statspec->grf_prop.local_id;
-}
-
-/**
- * Resolver for stations.
- * @param statspec Station (type) specification.
- * @param base_station Instance of the station.
- * @param tile %Tile of the station.
- * @param callback Callback ID.
- * @param callback_param1 First parameter (var 10) of the callback.
- * @param callback_param2 Second parameter (var 18) of the callback.
- */
-StationResolverObject::StationResolverObject(const StationSpec *statspec, BaseStation *base_station, TileIndex tile,
-		CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
-	: SpecializedResolverObject<StationRandomTriggers>(statspec->grf_prop.grffile, callback, callback_param1, callback_param2),
-	station_scope(*this, statspec, base_station, tile)
-{
-	openttd_rust_station_resolver_object(this->CommonState(), &this->station_scope.state);
-}
-
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100)
 {
 	return openttd_rust_station_callback(callback, param1, param2, statspec, StationRecordOrNull(st), tile.base(), regs100.data(), regs100.size());
-}
-
-/**
- * Trigger station randomisation
- * @param st station being triggered
- * @param trigger_tile specific tile of platform to trigger
- * @param trigger trigger type
- * @param cargo_type cargo type causing trigger
- */
-void TriggerStationRandomisation(BaseStation *st, TileIndex trigger_tile, StationRandomTrigger trigger, CargoType cargo_type)
-{
-	openttd_rust_station_randomisation(st->record, trigger_tile.base(), static_cast<uint8_t>(trigger), cargo_type);
 }

@@ -10,8 +10,6 @@
 #define RUST_STATION_FFI_H
 #include <cstdint>
 
-struct OpenTTDStationSpecIndex { uint8_t value; bool valid; };
-
 struct OpenTTDBaseStation; ///< The record of a station or waypoint, defined once in Rust (`base_station_base.rs`).
 
 #endif /* RUST_STATION_FFI_H */

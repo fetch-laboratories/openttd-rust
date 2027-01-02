@@ -501,6 +501,7 @@ class LedgerTests(unittest.TestCase):
                 "houses": ledger.Counter(),
                 "scripts": {},
                 "turns": {},
+                "custom_airport_tile_frames": {},
             }
             state = SimpleNamespace(**(base | overrides))
             state.railtype = lambda _tile: "RAIL"
@@ -550,6 +551,7 @@ class LedgerTests(unittest.TestCase):
                 }
             },
             quarter=(2000, 0),
+            custom_airport_tile_frames={100: 0, 101: 2},
         )
         new = make_state(
             vehicles=[
@@ -595,11 +597,13 @@ class LedgerTests(unittest.TestCase):
                 }
             },
             quarter=(2000, 1),
+            custom_airport_tile_frames={100: 3, 101: 2, 102: 1},
         )
         events: ledger.Counter[str] = ledger.Counter()
         seen: dict[str, set[Any]] = ledger.defaultdict(set)
         ledger.step(events, seen, old, new)
         self.assertEqual(seen["broken_down/roadveh"], {2, 3})
+        self.assertEqual(seen["animated/custom_airport_tile"], {100})
         self.assertEqual(events["transferred"], 1)
         self.assertEqual(events["station_built"], 1)
         self.assertEqual(len(seen["subsidy_won"]), 1)
