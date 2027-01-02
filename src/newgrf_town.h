@@ -32,17 +32,4 @@ struct TownScopeResolver : public ScopeResolver {
 	TownScopeResolver(ResolverObject &ro, Town *t, bool readonly);
 };
 
-/** Resolver of town properties. */
-struct TownResolverObject : public ResolverObject {
-	TownScopeResolver town_scope; ///< Scope resolver specific for towns.
-
-	TownResolverObject(const struct GRFFile *grffile, Town *t, bool readonly);
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
-	{
-		(void)relative;
-		return openttd_rust_town_scope(&this->town_scope, &this->default_scope, scope);
-	}
-};
-
 #endif /* NEWGRF_TOWN_H */

@@ -16,10 +16,9 @@
 //! rebuilding and placement (`CmdPlaceHouse`),
 //! the description of a house (`get_tile_desc_town`),
 //! `trigger_house_animation_watched_cargo_accepted`, `economy_towns_yearly`, cache rebuild
-//! (`openttd_rust_house_rebuild_caches`), and full update ([`update_houses_and_towns`]).
+//! ([`rebuild_town_caches`]), and full update ([`update_houses_and_towns`]).
 //! Sprite callbacks and animation control delegate to `town::resolver::HouseAnimationBase` and
-//! `crate::newgrf_animation_base::AnimationBase` in Rust; branch coverage reports through
-//! `crate::witness::HOUSE*`.
+//! `crate::newgrf_animation_base::AnimationBase` in Rust.
 //!
 //! House tile fields are read and written in place through `map_func::World`. `HouseServices`
 //! supplies a setting (`place_houses`) and the shared cost/command tables.
@@ -95,24 +94,7 @@ use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::witness;
 use std::cell::{OnceCell, RefCell};
-
-// Branch witnesses, in `witness::NAMES` order from `witness::HOUSE`.
-const W_STAGE: usize = witness::HOUSE;
-const W_COMPLETE: usize = witness::HOUSE_COMPLETE;
-const W_LIFT_START: usize = witness::HOUSE_LIFT_START;
-const W_LIFT_STOP: usize = witness::HOUSE_LIFT_STOP;
-const W_BINOMIAL: usize = witness::HOUSE_BINOMIAL;
-const W_REBUILD: usize = witness::HOUSE_REBUILD;
-const W_REPLACE: usize = witness::HOUSE_REPLACE;
-const W_CLEAR_AUTO: usize = witness::HOUSE_CLEAR_AUTO;
-const W_CLEAR_REFUSED: usize = witness::HOUSE_CLEAR_REFUSED;
-const W_CLEAR_EXECUTE: usize = witness::HOUSE_CLEAR_EXECUTE;
-const W_AUTOSLOPE: usize = witness::HOUSE_AUTOSLOPE;
-const W_PLACE: usize = witness::HOUSE_PLACE;
-const W_PLACE_ERROR: usize = witness::HOUSE_PLACE_ERROR;
-const W_PROTECTED: usize = witness::HOUSE_PROTECTED;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -600,11 +582,9 @@ impl<'a> House<'a> {
         if world.get_house_construction_tick(tile) != 0 {
             return;
         }
-        witness::hit(W_STAGE);
         let house = world.get_house_type(tile);
         Self::trigger_house_animation_construction_stage_changed(town, tile, house, false);
         if world.is_house_completed(tile) {
-            witness::hit(W_COMPLETE);
             // Now that construction is complete, we can add the population of the
             // building to the town.
             // SAFETY: One field-sized load of the spec.
@@ -737,7 +717,6 @@ impl<'a> House<'a> {
             } else {
                 (1 << genmax) - 1
             };
-            witness::hit(W_BINOMIAL);
             // Mask random value by potential pax and count number of actual pax.
             let amt = (r & genmask).count_ones() * u32::from(cs.town_production_multiplier())
                 / TOWN_PRODUCTION_DIVISOR;
@@ -861,13 +840,11 @@ impl<'a> House<'a> {
                 *rebuild == 0
             }
         {
-            witness::hit(W_REBUILD);
             // SAFETY: Immediate owner write before clearing services.
             unsafe { (*t).time_until_rebuild = gb(r, 16, 8) as u16 + 192 };
             self.clear_town_house(t, tile, house_id);
             // Rebuild with another house?
             if gb(r, 24, 8) >= 12 {
-                witness::hit(W_REPLACE);
                 let mut tile = tile;
                 // If we are multi-tile houses, make sure to replace the house
                 // closest to city center. If we do not do this, houses tend to
@@ -937,7 +914,6 @@ impl<'a> House<'a> {
         }
         let world = self.world();
         if !world.lift_has_destination(tile) {
-            witness::hit(W_LIFT_START);
             let mut i;
             // Building has 6 floors, number 0 .. 6, where 1 is illegal.
             // This is due to the fact that the first floor is, in the graphics,
@@ -956,7 +932,6 @@ impl<'a> House<'a> {
         pos += if pos < dest { 1 } else { -1 };
         world.set_lift_position(tile, pos as u8);
         if pos == dest {
-            witness::hit(W_LIFT_STOP);
             world.halt_lift(tile);
             crate::animated_tile::delete_animated_tile(tile, false);
         }
@@ -966,14 +941,12 @@ impl<'a> House<'a> {
     fn clear_tile_town(&self, result: *mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let c = self.costs();
         if flags.test(DoCommandFlag::Auto) {
-            witness::hit(W_CLEAR_AUTO);
             (c.error)(result, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.base());
             return;
         }
         let house = self.world().get_house_type(tile);
         let t = get_by_tile(self.world(), tile);
         if !self.can_delete_house(t, tile, house) {
-            witness::hit(W_PROTECTED);
             (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.base());
             return;
         }
@@ -1003,7 +976,6 @@ impl<'a> House<'a> {
                 && TownCouncilAttitudes::from_underlying(crate::town::council_tolerance())
                     != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
             {
-                witness::hit(W_CLEAR_REFUSED);
                 (c.error_param)(
                     result,
                     STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
@@ -1027,7 +999,6 @@ impl<'a> House<'a> {
             );
         }
         if flags.test(DoCommandFlag::Execute) {
-            witness::hit(W_CLEAR_EXECUTE);
             self.clear_town_house(t, tile, house);
         }
     }
@@ -1095,7 +1066,6 @@ impl<'a> House<'a> {
                     }
                 }
                 if allow_terraform {
-                    witness::hit(W_AUTOSLOPE);
                     (self.costs().expense_money)(
                         result,
                         ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
@@ -1196,14 +1166,12 @@ impl<'a> House<'a> {
                         .with(DoCommandFlags::from_element(DoCommandFlag::NoWater)),
                 );
                 if !(c.success)(call.result) {
-                    witness::hit(W_PLACE_ERROR);
                     return;
                 }
             }
         }
         (c.zero)(call.result);
         if call.flags.test(DoCommandFlag::Execute) {
-            witness::hit(W_PLACE);
             // If replacing, clear any existing houses first.
             if replace {
                 for subtile in ta.tiles(map) {
@@ -1704,13 +1672,6 @@ pub(crate) unsafe fn trigger_house_animation_watched_cargo_accepted(
     trigger_cargoes: CargoTypes,
 ) {
     house(leaves, services).trigger_house_animation_watched_cargo_accepted(tile, trigger_cargoes);
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_rebuild_caches(
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    house(leaves, services).rebuild_town_caches();
 }
 /// `RebuildTownCaches`.
 pub(crate) fn rebuild_town_caches(leaves: &Leaves, services: &Services) {

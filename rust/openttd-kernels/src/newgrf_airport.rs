@@ -19,10 +19,8 @@
 //!
 //! # The resolvers
 //!
-//! [`AirportScopeResolver`] is the original's airport scope as a record that both languages use
-//! in place: Rust builds it inside [`AirportResolverObject`] and [`AirportTileResolverObject`],
-//! and C++ `AirportScopeResolver` embeds it while `tools/simulation/storage-console.inc` still
-//! constructs one. [`AirportTileScopeResolver`] is Rust-only inside [`AirportTileResolverObject`].
+//! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are Rust-only inside
+//! [`AirportResolverObject`] and [`AirportTileResolverObject`].
 //!
 //! # Contract
 //!
@@ -813,19 +811,19 @@ crate::abi::shared_records! {
         /// The tile's badges.
         pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
     }
-    /// `AirportScopeResolver`: resolver for the airport scope. The C++ `AirportScopeResolver`
-    /// embeds it.
-    #[derive(Clone, Copy)]
-    "OpenTTDAirportScopeResolver" ["airport_resolver"] => pub struct AirportScopeResolver {
-        /// %Station of the airport for which the callback is run, or \c nullptr for build gui.
-        pub st: *mut BaseStation => "OpenTTDBaseStation *",
-        /// `AirportSpec` for which the callback is run.
-        pub spec: *const AirportSpec => "const AirportSpec *",
-        /// Layout of the airport to build.
-        pub layout: u8,
-        /// %Tile for the callback, only valid for airporttile callbacks.
-        pub tile: TileIndex => "uint32_t",
-    }
+}
+
+/// `AirportScopeResolver`: resolver for the airport scope.
+#[derive(Clone, Copy)]
+pub struct AirportScopeResolver {
+    /// %Station of the airport for which the callback is run, or null for build gui.
+    pub st: *mut BaseStation,
+    /// `AirportSpec` for which the callback is run.
+    pub spec: *const AirportSpec,
+    /// Layout of the airport to build.
+    pub layout: u8,
+    /// %Tile for the callback, only valid for airporttile callbacks.
+    pub tile: TileIndex,
 }
 
 /// `AirportTileScopeResolver`: scope resolver for handling the tiles of an airport.
@@ -998,46 +996,6 @@ impl AirportScopeResolver {
         };
         psa.store_value(pos, value);
     }
-}
-
-/// `AirportScopeResolver::AirportScopeResolver`, for the C++ scope's constructor.
-///
-/// # Safety
-/// `scope` is the C++ scope's writable record.
-#[expect(unsafe_code, reason = "writes the C++ scope's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_scope_new(
-    scope: *mut AirportScopeResolver,
-    tile: u32,
-    st: *mut BaseStation,
-    spec: *const AirportSpec,
-    layout: u8,
-) {
-    // SAFETY: The caller's contract.
-    unsafe {
-        scope.write(AirportScopeResolver::new(
-            TileIndex::from_base(tile),
-            st,
-            spec,
-            layout,
-        ));
-    }
-}
-
-/// `AirportScopeResolver::StorePSA`, for the C++ scope.
-///
-/// # Safety
-/// As [`AirportScopeResolver::store_psa`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_storage_airport(
-    scope: *const AirportScopeResolver,
-    ro: *const ResolverObject,
-    pos: u32,
-    value: i32,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { AirportScopeResolver::store_psa(runtime(), scope, ro, pos, value) }
 }
 
 /// `AirportResolverObject::AirportResolverObject`'s body, after the base and the airport scope

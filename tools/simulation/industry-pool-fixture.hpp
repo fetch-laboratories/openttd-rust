@@ -9,16 +9,12 @@
 
 #ifdef WITH_RUST
 #include "rust/services_ffi.h"
-#include "rust/town_founding_ffi.h"
-#include "rust/town_command_ffi.h"
 extern "C" {
 Industry *openttd_test_industry_new(uint32_t tile);
 void openttd_test_industry_default(Industry *industry);
 void openttd_test_industry_drop(Industry *industry);
 void openttd_test_industry_register(uint8_t type, uint16_t id);
 void openttd_test_industry_unregister(uint8_t type, uint16_t id);
-Subsidy *openttd_test_subsidy_new(uint8_t cargo_type, Source src, Source dst, uint16_t remaining);
-TownSuppliedCargo *openttd_test_town_supplied_entry(Town *town, uint8_t cargo);
 }
 /** The pool of industries. */
 inline const auto &Industries() { return _industry_pool; }
@@ -34,16 +30,8 @@ inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { opentt
 inline RustStationList<Station> FixtureStationsNear(const Industry *i) { return RustStationList<Station>(&i->stations_near); }
 /** The pool of subsidies. */
 inline const auto &Subsidies() { return _subsidy_pool; }
-/** `Subsidy::CanAllocateItem()`. */
-inline bool FixtureCanAllocateSubsidy() { return openttd_rust_pool_can_allocate(openttd_rust_subsidy_pool(), 1) != 0; }
-/** `new Subsidy(cargo_type, src, dst, remaining)`. */
-inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return openttd_test_subsidy_new(cargo_type, src, dst, remaining); }
 /** The pool of towns. */
 inline const auto &Towns() { return _town_pool; }
-/** `t->GetOrCreateCargoSupplied(cargo)`. */
-inline TownSuppliedCargo &FixtureSupplied(Town *t, CargoType cargo) { return *openttd_test_town_supplied_entry(t, cargo); }
-/** `t->stations_near`. */
-inline RustStationList<Station> FixtureStationsNear(const Town *t) { return RustStationList<Station>(&t->stations_near); }
 /** An industry outside the pool. */
 struct FixtureIndustry : Industry {
 	FixtureIndustry() { openttd_test_industry_default(this); }
@@ -76,8 +64,6 @@ struct FixtureSubsidyPool {
 	static size_t GetNumItems() { return Subsidy::GetNumItems(); }
 };
 inline FixtureSubsidyPool Subsidies() { return {}; }
-inline bool FixtureCanAllocateSubsidy() { return Subsidy::CanAllocateItem(); }
-inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return new Subsidy(cargo_type, src, dst, remaining); }
 inline bool IsAwarded(const Subsidy *s) { return s->IsAwarded(); }
 inline Industry *GetIndustryByTile(TileIndex tile) { return Industry::GetByTile(tile); }
 inline uint16_t GetIndustryTypeCount(IndustryType type) { return Industry::GetIndustryTypeCount(type); }
@@ -89,10 +75,6 @@ struct FixtureTownPool {
 	static size_t GetNumItems() { return Town::GetNumItems(); }
 };
 inline FixtureTownPool Towns() { return {}; }
-inline auto &FixtureSupplied(Town *t, CargoType cargo) { return t->GetOrCreateCargoSupplied(cargo); }
-inline const auto &FixtureStationsNear(const Town *t) { return t->stations_near; }
-inline Town *GetTownByTile(TileIndex tile) { return Town::GetByTile(tile); }
-inline std::string_view GetTownCachedName(const Town *t) { return t->GetCachedName(); }
 inline uint16_t MaxTownNoise(const Town *t) { return t->MaxTownNoise(); }
 #endif
 

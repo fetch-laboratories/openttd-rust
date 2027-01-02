@@ -38,16 +38,6 @@ inline bool IsBridgeTile(Tile t)
 }
 
 /**
- * checks if a bridge is set above the ground of this tile
- * @param t The tile to analyze
- * @return true if a bridge is detected above
- */
-inline bool IsBridgeAbove(Tile t)
-{
-	return GB(t.type(), 2, 2) != 0;
-}
-
-/**
  * Remove the bridge over the given axis.
  * @param t the tile to remove the bridge from
  * @param a the axis of the bridge to remove

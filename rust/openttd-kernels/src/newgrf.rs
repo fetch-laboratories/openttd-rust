@@ -1741,31 +1741,6 @@ pub(crate) fn get_global_variable(
     Some(value)
 }
 
-/// `GetGlobalVariable` for C++ callers: writes `*value` only for a known variable, since
-/// callers pass uninitialised storage and an unknown variable leaves it as it was.
-///
-/// # Safety
-/// `value` is writable and a non-null `grffile` is live.
-#[allow(unsafe_code, reason = "export and the caller's output pointer")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_global_variable_abi(
-    shared: &Shared,
-    variable: u8,
-    value: *mut u32,
-    grffile: *const GRFFile,
-) -> u8 {
-    // SAFETY: The caller's file is live for this call.
-    let grffile = unsafe { GRFFileRef::new(shared, grffile) };
-    match get_global_variable(shared, variable, grffile) {
-        Some(result) => {
-            // SAFETY: The caller passes writable storage, possibly uninitialised.
-            unsafe { value.write(result) };
-            1
-        }
-        None => 0,
-    }
-}
-
 /// The fork's `repr(C)` form of `std::variant<CargoLabel, MixedCargoType>`, which has no name
 /// in the original: `value` is the label, or the `MixedCargoType` where `mixed` is set.
 #[repr(C)]

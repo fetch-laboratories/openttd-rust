@@ -11,8 +11,8 @@
 
 use super::command_tests::{CENTRE, CLEAR_FAILS, COMPANY, Fixture, TOWN, cmd_error};
 use super::founding::{
-    CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town, generate_towns,
-    openttd_rust_town_default_number,
+    CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town,
+    default_towns_for_map_size_with, generate_towns,
 };
 use super::names::generate_town_name;
 use super::*;
@@ -234,7 +234,7 @@ fn the_default_number_of_towns_scales_with_the_map() {
         [0, 1, 2, 3, 4].map(|density| {
             settings_game().difficulty.number_towns.set(density);
             // SAFETY: The fixture's live tables.
-            unsafe { openttd_rust_town_default_number(s) }
+            unsafe { default_towns_for_map_size_with(s) }
         })
     };
     assert_eq!(numbers(), [1, 1, 2, 3, 65535]);

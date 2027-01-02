@@ -61,7 +61,6 @@
 #include "rust/road_command_ffi.h"
 #include "rust/script_list_ffi.h"
 #include "rust/script_list_table.h"
-#include "rust/spiral_ffi.h"
 #include "rust/station_service_ffi.h"
 #include "newgrf_debug.h"
 #include "newgrf_station.h"
@@ -187,10 +186,6 @@ static void Calls()
 	CHECK(openttd_rust_str_contains_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
 	CHECK(openttd_rust_str_ends_with_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
 	CHECK(openttd_rust_str_starts_with_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
-	auto spiral = openttd_rust_spiral_square(10, 10, 3, 32, 32);
-	CHECK(openttd_rust_spiral_end(spiral) == 0);
-	spiral = openttd_rust_spiral_advance(spiral, 32, 32);
-	CHECK(openttd_rust_spiral_end(spiral) == 0);
 	CHECK(openttd_rust_get_partial_pixel_z(3, 12, 0) == 0);
 	CHECK(openttd_rust_get_partial_pixel_z(-2, 0, 0x03) == UINT32_MAX);
 	CHECK(openttd_rust_get_partial_pixel_z(0, 0, 0x10) == UINT64_MAX);

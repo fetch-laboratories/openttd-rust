@@ -7,18 +7,17 @@
 //!
 //! Process-wide `GameState` statics own `CLASSES: GameState<Vec<HouseClassMapping>>` (original
 //! `_class_mapping`, reserving index `0` for `HOUSE_NO_CLASS`) and
-//! `REGISTRY: GameState<*const ResolverServices>` (installed via `exchange` /
-//! `openttd_rust_house_resolver_exchange`). Rust implements `TownScope`, `HouseScope`,
-//! `CallbackArgs`, `HouseResolverObject` (`ResolverObjectMethods<'static>`), `TownHolder`
-//! (`RustTownHolder` and `NativeTownHolder`), `HouseAnimationBase` (`AnimationBase`),
-//! `reset_house_classes`, `allocate_house_class_id`, `initialize_building_counts`,
-//! `town_get_variable`, `town_store_psa`, `house_get_random_bits`, `house_get_random_triggers`,
-//! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
+//! `REGISTRY: GameState<*const ResolverServices>` (installed via `exchange`). Rust implements
+//! `TownScope`, `HouseScope`, `CallbackArgs`, `HouseResolverObject`
+//! (`ResolverObjectMethods<'static>`), `TownHolder` (`RustTownHolder` and `NativeTownHolder`),
+//! `HouseAnimationBase` (`AnimationBase`), `reset_house_classes`, `allocate_house_class_id`,
+//! `initialize_building_counts`, `town_get_variable`, `town_store_psa`,
+//! `house_get_random_bits`, `house_get_random_triggers`, `house_get_variable`,
+//! `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves` and `Services`, backing the
-//! `extern "C"` exports
-//! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
+//! `ResolverServices` references `Leaves` and `Services`, and `openttd_rust_town_scope_new`
+//! initializes C++'s `TownScopeResolver` wrapper.
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
 //! records live in Rust and are viewed in place by C++; C++-built resolver objects hosting
 //! optional town scopes (bridged via `NativeTownHolder`) stay native.
@@ -151,10 +150,6 @@ struct HouseClassMapping {
 }
 /// Original `_class_mapping`.
 static CLASSES: GameState<Vec<HouseClassMapping>> = GameState::new(Vec::new());
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_house_classes_reset() {
-    reset_house_classes();
-}
 /// `ResetHouseClassIDs`.
 pub(crate) fn reset_house_classes() {
     unsafe {
@@ -163,10 +158,6 @@ pub(crate) fn reset_house_classes() {
         // Add initial entry for HOUSE_NO_CLASS.
         classes.push(HouseClassMapping::default());
     }
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_house_class_allocate(grf_class_id: u8, grfid: u32) -> HouseClassID {
-    allocate_house_class_id(grf_class_id, grfid)
 }
 /// `AllocateHouseClassID`.
 pub(crate) fn allocate_house_class_id(grf_class_id: u8, grfid: u32) -> HouseClassID {
@@ -253,19 +244,6 @@ unsafe fn town_history_helper(
             h.production
         })))
     })
-}
-/// # Safety
-/// As `town_get_variable`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_variable(
-    s: &ResolverServices,
-    scope: *const TownScope,
-    ro: *const ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    unsafe { town_get_variable(s, scope, ro, variable, parameter, available) }
 }
 /// `TownScopeResolver::GetVariable`.
 pub(crate) unsafe fn town_get_variable(
@@ -401,18 +379,6 @@ pub(crate) unsafe fn town_get_variable(
     } else {
         value
     }
-}
-/// # Safety
-/// As `town_store_psa`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_scope_store(
-    s: &ResolverServices,
-    scope: *const TownScope,
-    ro: *const ResolverObject,
-    pos: u32,
-    value: i32,
-) {
-    unsafe { town_store_psa(s, scope, ro, pos, value) }
 }
 /// `TownScopeResolver::StorePSA`: store a value in town persistent storage.
 pub(crate) unsafe fn town_store_psa(
@@ -573,19 +539,6 @@ unsafe fn get_distance_from_nearby_house(
         spiral = spiral.advance(map.size_x(), size_y);
     }
     0
-}
-/// # Safety
-/// As `house_get_variable`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_variable(
-    s: &ResolverServices,
-    scope: *const HouseScope,
-    ro: *const ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    unsafe { house_get_variable(s, scope, ro, variable, parameter, available) }
 }
 /// `HouseScopeResolver::GetVariable`, used by the resolver to get values for feature 07
 /// deterministic spritegroups.
@@ -874,20 +827,12 @@ unsafe fn acceptance_history(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDHouseCallbackArgs" ["probe"] => CallbackArgs { town, watched_cargo_triggers, param1, param2, tile, view, house_id, callback, initial_random_bits, not_yet_constructed };
     "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
-    "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
 /// before any callback.
 static REGISTRY: GameState<*const ResolverServices> = GameState::new(std::ptr::null());
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_resolver_exchange(
-    s: *const ResolverServices,
-) -> *const ResolverServices {
-    exchange(s)
-}
 /// Install `s` as the house resolver table and return the previous one.
 pub(crate) fn exchange(s: *const ResolverServices) -> *const ResolverServices {
     REGISTRY.exchange(s)
@@ -1138,27 +1083,6 @@ impl HouseScope {
         }
     }
 }
-/// `HouseScopeResolver::HouseScopeResolver`, for the C++ scope's constructor.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_house_scope_new(
-    house_id: u16,
-    tile: u32,
-    town: *mut Town,
-    not_yet_constructed: bool,
-    initial_random_bits: u8,
-    watched_cargo_triggers: u64,
-    view: i32,
-) -> HouseScope {
-    HouseScope::new(
-        house_id,
-        TileIndex::from_base(tile),
-        town,
-        not_yet_constructed,
-        initial_random_bits,
-        CargoTypes::from_base(watched_cargo_triggers),
-        view,
-    )
-}
 /// The body of `HouseResolverObject`'s constructor: the tile assertion, then the root group
 /// of `ro`.
 ///
@@ -1184,27 +1108,6 @@ unsafe fn house_resolver_object_body(
     let group = unsafe { (*spec).grf_prop.sprite_group(!not_yet_constructed) };
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group };
-}
-/// The body of `HouseResolverObject`'s constructor, for the C++ object.
-///
-/// # Safety
-/// As [`house_resolver_object_body`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_resolver_object(
-    ro: *mut ResolverObject,
-    house_id: u16,
-    tile: u32,
-    not_yet_constructed: bool,
-) {
-    unsafe {
-        house_resolver_object_body(
-            &World::new(services().shared()),
-            ro,
-            house_id,
-            TileIndex::from_base(tile),
-            not_yet_constructed,
-        );
-    }
 }
 /// `HouseResolverObject`: resolver object to be used for houses (feature 07 spritegroups).
 pub(crate) struct HouseResolverObject {
@@ -1323,22 +1226,6 @@ pub(super) fn get_house_tile_callback(
     };
     HouseResolverObject::in_world(world, &args).resolve_callback(RegisterSpan::EMPTY)
 }
-/// `GetHouseCallback`, for the C++ facade.
-///
-/// # Safety
-/// `args` is live, and `registers` holds `count` writable values or is null with `count`
-/// zero.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_callback(
-    args: *const CallbackArgs,
-    registers: *mut i32,
-    count: usize,
-) -> u16 {
-    // SAFETY: The caller's contract: `registers` addresses `count` writable registers for the call.
-    let regs100 = unsafe { RegisterSpan::from_raw(registers, count) };
-    // SAFETY: The caller's contract.
-    get_house_callback_args(unsafe { &*args }, regs100)
-}
 /// `GetHouseCallback`: direct owner entry for lifecycle, production, acceptance and animation.
 ///
 /// # Safety
@@ -1408,15 +1295,6 @@ pub(crate) unsafe fn house_get_debug_id(scope: *const HouseScope) -> u32 {
     // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
     u32::from(unsafe { (*HouseSpec::get(house_id)).grf_prop.props.local_id })
 }
-/// `HouseResolverObject::GetDebugID`, for the C++ object's override.
-///
-/// # Safety
-/// As [`house_get_debug_id`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_debug_id(scope: *const HouseScope) -> u32 {
-    // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-    unsafe { house_get_debug_id(scope) }
-}
 /// `HouseResolverObject::GetScope`'s choice: `house_scope` for `VSG_SCOPE_SELF`, `town_scope`
 /// for `VSG_SCOPE_PARENT`, else `ResolverObject::GetScope`'s `default_scope`.
 pub(crate) fn house_get_scope<T>(
@@ -1431,21 +1309,6 @@ pub(crate) fn house_get_scope<T>(
         _ => default_scope,
     }
 }
-/// `HouseResolverObject::GetScope`, for the C++ object's override.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_house_scope(
-    house_scope: *mut c_void,
-    town_scope: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    house_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        house_scope,
-        town_scope,
-        default_scope,
-    )
-}
 /// `TownResolverObject::GetScope`'s choice: `town_scope` for `VSG_SCOPE_SELF`, else
 /// `ResolverObject::GetScope`'s `default_scope`.
 pub(crate) fn town_get_scope<T>(scope: VarSpriteGroupScope, town_scope: T, default_scope: T) -> T {
@@ -1453,19 +1316,6 @@ pub(crate) fn town_get_scope<T>(scope: VarSpriteGroupScope, town_scope: T, defau
         VarSpriteGroupScope::VSG_SCOPE_SELF => town_scope,
         _ => default_scope,
     }
-}
-/// `TownResolverObject::GetScope`, for the C++ object's override.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_scope(
-    town_scope: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    town_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        town_scope,
-        default_scope,
-    )
 }
 
 /// `GetSimpleHouseCallback`: simple wrapper for `GetHouseCallback` to keep the animation

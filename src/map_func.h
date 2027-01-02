@@ -402,8 +402,6 @@ inline TileIndex TileAddXY(TileIndex tile, int x, int y)
 	return TileAdd(tile, TileDiffXY(x, y));
 }
 
-TileIndex TileAddWrap(TileIndex tile, int addx, int addy);
-
 /* Functions to calculate distances */
 uint DistanceManhattan(TileIndex, TileIndex); ///< also known as L1-Norm. Is the shortest distance one could go over diagonal tracks (or roads)
 uint DistanceMax(TileIndex, TileIndex); ///< also known as L-Infinity-Norm

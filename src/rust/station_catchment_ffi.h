@@ -21,17 +21,11 @@ struct OpenTTDTownLeaves;
 struct OpenTTDStationServices;
 struct OpenTTDVehicleVisits;
 
-/** Layout of the canonical rectangle aliased by the native StationRect facade. */
-struct OpenTTDStationRect { int32_t left, top, right, bottom; };
-
 struct OpenTTDStationCatchmentServices;
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;
 
 extern "C" {
 struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDBaseStation *);
-uint8_t openttd_rust_station_rect_before_add_tile_abi(OpenTTDStationRect *, uint32_t, uint8_t, const OpenTTDStationCatchmentServices *);
-extern "C++" inline bool openttd_rust_station_rect_before_add_tile(OpenTTDStationRect *a0, uint32_t a1, uint8_t a2, const OpenTTDStationCatchmentServices *a3) { return openttd_rust_station_rect_before_add_tile_abi(a0, a1, a2, a3) != 0; }
-void openttd_rust_station_recompute_catchment_for_all(const OpenTTDStationCatchmentServices *);
 }
 
 /**

@@ -15,7 +15,6 @@ use crate::strings_internal::OutOfRange;
 use crate::strings_type::{StringID, StringParameterData::Integer};
 use crate::town_type::MAX_LENGTH_TOWN_NAME_CHARS;
 use crate::townname_type::TownNameParams;
-use crate::witness as w;
 
 /// Read a `ByteSpan` as a byte slice.
 ///
@@ -36,7 +35,6 @@ pub(crate) unsafe fn town_name(t: *const Town) -> ByteSpan {
 /// # Safety
 /// The owner is live and exclusively mutable; input bytes are readable for this call and may alias the current name.
 pub(crate) unsafe fn set_town_name(state: *mut Town, text: ByteSpan) {
-    w::hit(w::TOWN_NAME_SET);
     // SAFETY: The caller's contract; the assignment allows a view of this same name.
     unsafe { NativeVec::assign(&raw mut (*state).name, text.data, text.size) };
 }
@@ -221,7 +219,6 @@ pub(super) unsafe fn verify_town_name(
             }
         };
         if duplicate {
-            w::hit(w::TOWN_NAME_DUPLICATE);
             return false;
         }
     }
@@ -254,17 +251,6 @@ pub(crate) unsafe fn generate_town_name(
     false
 }
 
-/// # Safety
-/// The parameters remain live. Optional scratch is exclusively owned.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
-    seed: u32,
-    params: *const crate::townname_type::TownNameParams,
-    names: *mut crate::townname_type::TownNames,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(unsafe { verify_town_name(seed, params, names) })
-}
 /// # Safety
 /// The Randomizer, parameters and output remain live and writable as applicable. Optional scratch is exclusive; rejected seeds leave output untouched.
 #[unsafe(no_mangle)]

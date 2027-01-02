@@ -6,7 +6,6 @@
 #include <cstdint>
 #include "byte_span_ffi.h"
 struct OpenTTDObjectivesServices;
-struct OpenTTDStoryState;
 struct RustPoolCore;
 extern "C" {
 RustPoolCore *openttd_rust_goal_pool();
@@ -14,6 +13,5 @@ RustPoolCore *openttd_rust_league_table_element_pool();
 RustPoolCore *openttd_rust_league_table_pool();
 RustPoolCore *openttd_rust_story_page_element_pool();
 RustPoolCore *openttd_rust_story_page_pool();
-OpenTTDStoryState *openttd_rust_story_storage();
 }
 #endif /* RUST_OBJECTIVES_FFI_H */

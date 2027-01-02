@@ -5,12 +5,8 @@
 #include "byte_span_ffi.h"
 #include "command_cost_ffi.h"
 struct OpenTTDDepotServices;
-struct OpenTTDOrdersLeaves;
 struct RustPoolCore;
-struct Depot;
 extern "C" {
-void openttd_rust_depot_delete(Depot *, const OpenTTDOrdersLeaves *);
-Depot *openttd_rust_depot_new(uint16_t);
 RustPoolCore *openttd_rust_depot_pool();
 }
 const OpenTTDDepotServices &GetRustDepotServices() noexcept;

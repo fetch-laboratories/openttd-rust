@@ -1087,40 +1087,6 @@ pub unsafe extern "C" fn openttd_rust_station_catchment_tiles(
 ) -> *mut BitmapTileArea {
     unsafe { &raw mut (*catchment(st)).tiles }
 }
-/// Native `StationRect::BeforeAddTile`; `false` is the too-spread-out error.
-/// # Safety
-/// `r` is a live rectangle; `c` is the live catchment table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rect_before_add_tile_abi(
-    r: *mut StationRect,
-    tile: u32,
-    mode: u8,
-    c: *const CatchmentServices,
-) -> u8 {
-    let c = unsafe { Ctx::new(c) };
-    let mut copy = unsafe { *r };
-    let ok = copy.before_add_tile(
-        TileIndex::from_base(tile),
-        StationRectMode::from_underlying(mode),
-        &c,
-    );
-    unsafe { *r = copy };
-    u8::from(ok)
-}
-/// Native `Station::RecomputeCatchmentForAll`.
-/// # Safety
-/// `c` is the live catchment table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_recompute_catchment_for_all(
-    c: *const CatchmentServices,
-) {
-    recompute_catchment_for_all(&unsafe { Ctx::new(c) });
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDStationRect" ["station_service"] => StationRect { left, top, right, bottom };
-}
 
 /// Virtual `BaseStation::GetPlatformLength(TileIndex, DiagDirection)` on
 /// `BaseStation::GetByTile(tile)`: a `Station` scans its platform and a

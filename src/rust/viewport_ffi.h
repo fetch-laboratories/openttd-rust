@@ -15,8 +15,6 @@ struct OpenTTDWindow;
 extern "C" {
 extern bool _draw_bounding_boxes;
 
-void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
-
 /** Reset the cursor and mouse mode handling back to default (normal cursor, only clicking in windows). */
 void OPENTTD_RUST_CALL openttd_rust_reset_object_to_place();
 /** The scrolls return whether the destination of the viewport was changed. A Z of -1 is the height of the map there. */
