@@ -585,16 +585,11 @@ mod tests {
         panic!("a native assertion failed");
     }
     /// Classify road type 1 as the one tram type, in the isolated child's own masks.
-    #[expect(
-        unsafe_code,
-        reason = "stores to the process-wide classification masks"
-    )]
     fn classify_road_types() {
-        // SAFETY: The isolated child's own masks.
-        unsafe {
-            crate::type_registry::openttd_rust_road_mask().write(0b01);
-            crate::type_registry::openttd_rust_tram_mask().write(0b10);
-        }
+        crate::type_registry::set_road_tram_masks(
+            crate::road_type::RoadTypes::from_base(0b01),
+            crate::road_type::RoadTypes::from_base(0b10),
+        );
     }
     const ROAD: crate::road_type::RoadType = crate::road_type::RoadType::ROADTYPE_ROAD;
     const TRAM: crate::road_type::RoadType = crate::road_type::RoadType::ROADTYPE_TRAM;

@@ -383,18 +383,11 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(unsafe { &mut *REGISTRY.get() })
 }
 
-/// `&_roadtypes_road`, which C++ binds its reference to.
-#[allow(unsafe_code, reason = "export; C++ binds a reference to the global")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_mask() -> *mut u64 {
-    ROADTYPES_ROAD.get().cast()
-}
-
-/// `&_roadtypes_tram`, which C++ binds its reference to.
-#[allow(unsafe_code, reason = "export; C++ binds a reference to the global")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tram_mask() -> *mut u64 {
-    ROADTYPES_TRAM.get().cast()
+/// Set `_roadtypes_road` and `_roadtypes_tram` for isolated unit tests.
+#[cfg(test)]
+pub(crate) fn set_road_tram_masks(road: RoadTypes, tram: RoadTypes) {
+    store(&ROADTYPES_ROAD, road);
+    store(&ROADTYPES_TRAM, tram);
 }
 
 /// `ResetRailTypes`: reset all rail type information to its default values.

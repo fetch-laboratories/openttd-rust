@@ -27,11 +27,10 @@
 //! member, which `scopes.state` reaches; a C++-built one in its
 //! `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
 //!
-//! The `native` slot, the nested export `openttd_rust_spritegroup_resolve` and the C++ view
-//! of a Rust-built record serve the fixtures' own C++ groups (`NativeSpriteGroup`, of kind
-//! `NATIVE`, unpooled, which retire with the last fixture that derives from it, #736), which
-//! take a C++ `ResolverObject`; `resolver_binding` and `scope_binding` serve the C++-built
-//! objects.
+//! The `native` slot and the C++ view of a Rust-built record serve the fixtures' own C++
+//! groups (`NativeSpriteGroup`, of kind `NATIVE`, unpooled, which retire with the last fixture
+//! that derives from it, #736), which take a C++ `ResolverObject`; `resolver_binding` and
+//! `scope_binding` serve the C++-built objects.
 //!
 //! # Contract
 //!
@@ -2100,7 +2099,7 @@ unsafe fn drop_group<T: SpriteGroupRecord>(group: *mut SpriteGroup) -> usize {
 /// # Safety
 /// `group` is a live group, not read after.
 #[expect(unsafe_code, reason = "drops a record in place")]
-pub(crate) unsafe fn drop_group_in_place(group: *mut SpriteGroup) -> usize {
+unsafe fn drop_group_in_place(group: *mut SpriteGroup) -> usize {
     // SAFETY: The caller's contract; the header's kind is its record's.
     unsafe {
         match (*group).kind {
@@ -2998,28 +2997,6 @@ pub unsafe extern "C" fn openttd_rust_resolver_init(
     record.native = native;
     // SAFETY: The caller's contract.
     unsafe { ro.write(record) };
-}
-
-/// `SpriteGroup::Resolve` for C++ callers: a native fixture group's nested resolution.
-///
-/// # Safety
-/// The module's contract, for the active record `ro`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_spritegroup_resolve(
-    s: &Services,
-    group: *const SpriteGroup,
-    ro: *mut ResolverObject,
-    top_level: bool,
-) -> ResultValue {
-    if group.is_null() {
-        return ResultValue::from(ResolverResult::Monostate);
-    }
-    // SAFETY: The caller's contract.
-    unsafe {
-        ResolverObject::bind_native(s, ro);
-        SpriteGroup::resolve(s, group, ro, top_level).into()
-    }
 }
 
 /// `ResolverObject::DoResolve` of the C++ object.

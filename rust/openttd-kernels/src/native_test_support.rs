@@ -628,15 +628,6 @@ pub unsafe extern "C" fn openttd_test_sprite_group_delete(
     // SAFETY: The fixture's live pooled group, not read after.
     unsafe { crate::newgrf_spritegroup::destroy_group(group) };
 }
-/// The destructor of an unpooled group's members (a fixture's stack group): its vectors or its
-/// layout, freed in place.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_sprite_group_drop(
-    group: *mut crate::newgrf_spritegroup::SpriteGroup,
-) {
-    // SAFETY: The fixture's live unpooled group, not read after.
-    unsafe { crate::newgrf_spritegroup::drop_group_in_place(group) };
-}
 /// `SpriteGroup::CanAllocateItem(n)`, which grants the next `n` allocations' assertion credit.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_sprite_group_can_allocate(n: usize) -> u8 {

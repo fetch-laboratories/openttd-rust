@@ -105,9 +105,6 @@ struct NativeSpriteGroup : SpriteGroup {
 	virtual ResolverResult Resolve(ResolverObject &object) const = 0;
 };
 
-/** SpriteGroup::Resolve: the (re)entry of a resolution of `group`, for a NativeSpriteGroup that forwards to a program. */
-ResolverResult ResolveSpriteGroup(const SpriteGroup *group, ResolverObject &object, bool top_level = true);
-
 /**
  * Interface to query and set values specific to a single #VarSpriteGroupScope (action 2 scope).
  *

@@ -141,10 +141,6 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 	};
 	return services;
 }
-ResolverResult ResolveSpriteGroup(const SpriteGroup *group, ResolverObject &object, bool top_level)
-{
-	return NativeResult(openttd_rust_spritegroup_resolve(&GetRustSpriteGroupServices(), group, object.CommonState(), top_level));
-}
 ResolverResult ResolverObject::DoResolve()
 {
 	return NativeResult(openttd_rust_resolver_resolve(&GetRustSpriteGroupServices(), this->CommonState()));
