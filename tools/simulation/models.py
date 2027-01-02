@@ -40,6 +40,7 @@ class Scenario(TypedDict):
     test: NotRequired[str]
     sound_driver: NotRequired[str]
     video: NotRequired[str]
+    stdin: NotRequired[bytes]
     save_config: NotRequired[bool]
     short_checkpoint: NotRequired[bool]
     snapshot_minimum: NotRequired[int]
@@ -66,6 +67,7 @@ class Plan(TypedDict):
     isolate: bool
     instructions: "StocktakeRecord | None"
     native_threads: bool
+    stdin: NotRequired[bytes]
 
 
 class Executed(TypedDict):

@@ -875,12 +875,6 @@ pub fn is_generating_world_aborted() -> bool {
     GenWorldInfo::get().abort.get() || crate::openttd::exit_game()
 }
 
-/// Reset the abort flag between cases in unit tests.
-#[cfg(test)]
-pub(crate) fn clear_abort_for_test() {
-    GenWorldInfo::get().abort.set(false);
-}
-
 /// Really handle the abortion, i.e. clean up some of the mess (`HandleGeneratingWorldAbortion`).
 pub(crate) fn handle_generating_world_abortion() -> Failure {
     /* Clean up - in SE create an empty map, otherwise, go to intro menu */
@@ -1367,11 +1361,43 @@ mod tests {
         crate::network::set_network_dedicated(true);
         super::set_progress_observer(Some(observe));
 
-        for (trigger_set, mode, expected_switch) in [
-            (true, GameMode::GM_NORMAL, SwitchMode::SM_MENU),
-            (true, GameMode::GM_EDITOR, SwitchMode::SM_EDITOR),
-            (false, GameMode::GM_NORMAL, SwitchMode::SM_MENU),
-            (false, GameMode::GM_EDITOR, SwitchMode::SM_EDITOR),
+        for (cls, trigger_set, mode, expected_switch) in [
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                true,
+                GameMode::GM_NORMAL,
+                SwitchMode::SM_MENU,
+            ),
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                true,
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+            ),
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                false,
+                GameMode::GM_NORMAL,
+                SwitchMode::SM_MENU,
+            ),
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                false,
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+            ),
+            (
+                GenWorldProgress::GWP_OBJECT,
+                true,
+                GameMode::GM_NORMAL,
+                SwitchMode::SM_MENU,
+            ),
+            (
+                GenWorldProgress::GWP_OBJECT,
+                false,
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+            ),
         ] {
             TRIGGER_SET.set(trigger_set);
             ABORT_RUNS.set(0);
@@ -1382,25 +1408,25 @@ mod tests {
             generate_world_set_abort_callback(Some(on_abort));
 
             let outcome = if trigger_set {
-                set_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE, 3)
+                set_generating_world_progress(cls, 3)
             } else {
-                set_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE, 3).unwrap();
+                set_generating_world_progress(cls, 3).unwrap();
                 assert_eq!(ABORT_RUNS.get(), 0);
-                increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)
+                increase_generating_world_progress(cls)
             };
             assert!(
                 matches!(outcome, Err(Failure::Abort)),
-                "trigger_set={trigger_set} mode={mode:?}"
+                "cls={cls:?} trigger_set={trigger_set} mode={mode:?}"
             );
             assert_eq!(
                 ABORT_RUNS.get(),
                 1,
-                "trigger_set={trigger_set} mode={mode:?}"
+                "cls={cls:?} trigger_set={trigger_set} mode={mode:?}"
             );
             assert_eq!(
                 crate::session::switch_mode(),
                 expected_switch,
-                "trigger_set={trigger_set} mode={mode:?}"
+                "cls={cls:?} trigger_set={trigger_set} mode={mode:?}"
             );
         }
 

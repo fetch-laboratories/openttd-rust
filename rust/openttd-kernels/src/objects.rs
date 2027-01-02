@@ -566,13 +566,12 @@ pub(crate) fn build_object(
 
 /// `IncreaseCompanyHQSize`: increase the HQ size. `tile` is the (northern) tile of the
 /// company HQ.
-fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
-    let ta = ObjectRef::get_by_tile(&c.map(), tile).location();
-    for t in ta.tiles(c.map().dimensions) {
+fn increase_company_hq_size(world: &World<'_>, tile: TileIndex) {
+    let ta = ObjectRef::get_by_tile(world, tile).location();
+    for t in ta.tiles(world.dimensions) {
         // We encode the company HQ size in the animation state.
-        let map = c.map();
-        map.set_animation_frame(t, map.get_animation_frame(t).wrapping_add(1));
-        mark_tile_dirty_by_tile(c.shared, t);
+        world.set_animation_frame(t, world.get_animation_frame(t).wrapping_add(1));
+        mark_tile_dirty_by_tile(world.shared, t);
     }
     crate::witness::hit(crate::witness::OBJECT_HQ_GROW);
 }
@@ -587,7 +586,7 @@ fn get_company_hq_size(world: &World<'_>, tile: TileIndex) -> u8 {
 /// `UpdateCompanyHQ`: update the `CompanyHQ` to the state associated with the given score.
 /// `tile` is the (northern) tile of the company HQ, or `INVALID_TILE`, and `score` the
 /// current (performance) score of the company.
-pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32) {
+pub(crate) fn update_company_hq(world: &World<'_>, tile: TileIndex, score: u32) {
     if tile == TileIndex::INVALID_TILE {
         return;
     }
@@ -606,9 +605,8 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
         val += 1;
     }
 
-    let map = Ctx::new(s).map();
-    while get_company_hq_size(&map, tile) < val {
-        increase_company_hq_size(Ctx::new(s), tile);
+    while get_company_hq_size(world, tile) < val {
+        increase_company_hq_size(world, tile);
     }
 }
 
@@ -1056,7 +1054,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
         // Make sure the HQ starts at the right size.
         if r#type == ObjectType::OBJECT_HQ {
-            update_company_hq(s, tile, hq_score);
+            update_company_hq(&c.map(), tile, hq_score);
         }
 
         // Subtract the tile from the build limit.
@@ -1357,12 +1355,12 @@ pub(crate) fn clear_tile_object_entry(
 
 /// `AddAcceptedCargo_Object`.
 pub(crate) fn add_accepted_cargo_object(
-    s: &ObjectServices,
+    world: &World<'_>,
     tile: TileIndex,
     acceptance: &mut CargoArray,
     always_accepted: &mut CargoTypes,
 ) {
-    if !is_object_type(&Ctx::new(s).map(), tile, ObjectType::OBJECT_HQ) {
+    if !is_object_type(world, tile, ObjectType::OBJECT_HQ) {
         return;
     }
 
@@ -1370,7 +1368,7 @@ pub(crate) fn add_accepted_cargo_object(
     // between 4 tiles it occupies!
 
     // HQ level (depends on company performance) in the range 1..5.
-    let level = u32::from(get_company_hq_size(&Ctx::new(s).map(), tile)) + 1;
+    let level = u32::from(get_company_hq_size(world, tile)) + 1;
 
     // Top town building generates 10, so to make HQ interesting, the top
     // type makes 20.
@@ -1396,11 +1394,11 @@ pub(crate) fn add_accepted_cargo_object(
 
 /// `AddProducedCargo_Object`.
 pub(crate) fn add_produced_cargo_object(
-    s: &ObjectServices,
+    world: &World<'_>,
     tile: TileIndex,
     produced: &mut CargoArray,
 ) {
-    if !is_object_type(&Ctx::new(s).map(), tile, ObjectType::OBJECT_HQ) {
+    if !is_object_type(world, tile, ObjectType::OBJECT_HQ) {
         return;
     }
 
@@ -2881,7 +2879,7 @@ mod tests {
 
     /// `update_company_hq` score thresholds (`170/350/520/720`) and independent
     /// `add_accepted_cargo_object` (`1..5` -> `(1,1)..(5,2)`) & `add_produced_cargo_object`
-    /// (`(1,1)`) formulas match original `object_cmd.cpp`.
+    /// (`(1,1)`) formulas match original `object_cmd.cpp` on real state fixtures.
     #[test]
     fn hq_score_thresholds_and_cargo_formulas_match_original() {
         use crate::cargo_registry::TestCargoRegistry;
@@ -2890,15 +2888,7 @@ mod tests {
         use crate::object_base::fixture::TestObjects;
         crate::services_assert::isolate_test!(isolate_test_record);
 
-        let _map = TestMap::new(6, 6);
-        let shared = Services {
-            map: crate::map_func::fixture::statics(),
-            ..crate::test_tables::SHARED
-        };
-        let services = ObjectServices {
-            shared: &raw const shared,
-            ..crate::test_tables::OBJECTS
-        };
+        let map = TestMap::new(6, 6);
         let objects = TestObjects::new();
         let tile = TileIndex::from_base(10 * 64 + 10);
         let area = TileArea::new(tile, 2, 2);
@@ -2906,176 +2896,78 @@ mod tests {
             o.r#type = ObjectType::OBJECT_HQ;
             o.location = area;
         });
-        let world = World::new(&shared);
-        for t in area.tiles(world.dimensions) {
-            world.make_object(
-                t,
-                Owner::from_base(0),
-                obj.index(),
-                crate::water_map::WaterClass::Invalid,
-                0,
-            );
-            world.set_animation_frame(t, 0);
-        }
-
         let _cargos = TestCargoRegistry::new().labels(
             &[CargoLabel::CT_PASSENGERS.base(), CargoLabel::CT_MAIL.base()],
             &[0, 2],
         );
 
-        let thresholds = [
-            (0_u32, 0_u8, 1_u32, 1_u32),
-            (169, 0, 1, 1),
-            (170, 1, 2, 1),
-            (349, 1, 2, 1),
-            (350, 2, 3, 1),
-            (519, 2, 3, 1),
-            (520, 3, 4, 2),
-            (719, 3, 4, 2),
-            (720, 4, 5, 2),
-            (1000, 4, 5, 2),
-        ];
-        for (score, frame, exp_pass, exp_mail) in thresholds {
-            update_company_hq(&services, tile, score);
+        map.with_world(|world| {
             for t in area.tiles(world.dimensions) {
-                assert_eq!(world.get_animation_frame(t), frame, "score={score}");
+                world.make_object(
+                    t,
+                    Owner::from_base(0),
+                    obj.index(),
+                    crate::water_map::WaterClass::Invalid,
+                    0,
+                );
+                world.set_animation_frame(t, 0);
             }
+
+            let thresholds = [
+                (0_u32, 0_u8, 1_u32, 1_u32),
+                (169, 0, 1, 1),
+                (170, 1, 2, 1),
+                (349, 1, 2, 1),
+                (350, 2, 3, 1),
+                (519, 2, 3, 1),
+                (520, 3, 4, 2),
+                (719, 3, 4, 2),
+                (720, 4, 5, 2),
+                (1000, 4, 5, 2),
+            ];
+            for (score, frame, exp_pass, exp_mail) in thresholds {
+                update_company_hq(world, tile, score);
+                for t in area.tiles(world.dimensions) {
+                    assert_eq!(world.get_animation_frame(t), frame, "score={score}");
+                }
+                let mut accepted: CargoArray = [0; 64];
+                let mut always = CargoTypes::from_base(0);
+                add_accepted_cargo_object(world, tile, &mut accepted, &mut always);
+                assert_eq!(accepted[0], exp_pass, "score={score}");
+                assert_eq!(accepted[2], exp_mail, "score={score}");
+                assert!(always.has_bit(crate::cargo_type::CargoType::from_base(0)));
+                assert!(always.has_bit(crate::cargo_type::CargoType::from_base(2)));
+            }
+
+            let mut produced: CargoArray = [0; 64];
+            add_produced_cargo_object(world, tile, &mut produced);
+            assert_eq!(produced[0], 1);
+            assert_eq!(produced[2], 1);
+
+            // `INVALID_TILE` is a no-op; non-HQ object tiles add no cargo.
+            update_company_hq(world, TileIndex::INVALID_TILE, 1000);
+            let owned_tile = TileIndex::from_base(20 * 64 + 20);
+            let owned_obj = objects.add(|o| {
+                o.r#type = ObjectType::OBJECT_OWNED_LAND;
+                o.location = TileArea::new(owned_tile, 1, 1);
+            });
+            world.make_object(
+                owned_tile,
+                Owner::from_base(0),
+                owned_obj.index(),
+                crate::water_map::WaterClass::Invalid,
+                0,
+            );
             let mut accepted: CargoArray = [0; 64];
             let mut always = CargoTypes::from_base(0);
-            add_accepted_cargo_object(&services, tile, &mut accepted, &mut always);
-            assert_eq!(accepted[0], exp_pass, "score={score}");
-            assert_eq!(accepted[2], exp_mail, "score={score}");
-            assert!(always.has_bit(crate::cargo_type::CargoType::from_base(0)));
-            assert!(always.has_bit(crate::cargo_type::CargoType::from_base(2)));
-        }
-
-        let mut produced: CargoArray = [0; 64];
-        add_produced_cargo_object(&services, tile, &mut produced);
-        assert_eq!(produced[0], 1);
-        assert_eq!(produced[2], 1);
-
-        // `INVALID_TILE` is a no-op; non-HQ object tiles add no cargo.
-        update_company_hq(&services, TileIndex::INVALID_TILE, 1000);
-        let owned_tile = TileIndex::from_base(20 * 64 + 20);
-        let owned_obj = objects.add(|o| {
-            o.r#type = ObjectType::OBJECT_OWNED_LAND;
-            o.location = TileArea::new(owned_tile, 1, 1);
+            let mut produced_non_hq: CargoArray = [0; 64];
+            add_accepted_cargo_object(world, owned_tile, &mut accepted, &mut always);
+            add_produced_cargo_object(world, owned_tile, &mut produced_non_hq);
+            assert_eq!(accepted[0], 0);
+            assert_eq!(accepted[2], 0);
+            assert_eq!(always.base(), 0);
+            assert_eq!(produced_non_hq[0], 0);
+            assert_eq!(produced_non_hq[2], 0);
         });
-        world.make_object(
-            owned_tile,
-            Owner::from_base(0),
-            owned_obj.index(),
-            crate::water_map::WaterClass::Invalid,
-            0,
-        );
-        let mut accepted: CargoArray = [0; 64];
-        let mut always = CargoTypes::from_base(0);
-        let mut produced_non_hq: CargoArray = [0; 64];
-        add_accepted_cargo_object(&services, owned_tile, &mut accepted, &mut always);
-        add_produced_cargo_object(&services, owned_tile, &mut produced_non_hq);
-        assert_eq!(accepted[0], 0);
-        assert_eq!(accepted[2], 0);
-        assert_eq!(always.base(), 0);
-        assert_eq!(produced_non_hq[0], 0);
-        assert_eq!(produced_non_hq[2], 0);
-    }
-
-    /// Both progress points of `generate_objects` (`set_generating_world_progress` and
-    /// `increase_generating_world_progress`) run `handle_generating_world_abortion()` when
-    /// `abort_generating_world()` is requested and return `Err(Failure::Abort)`.
-    #[test]
-    #[expect(unsafe_code, reason = "calls generate_objects with live test tables")]
-    fn generate_objects_aborts_through_real_progress_handler() {
-        use crate::landscape_type::LandscapeType;
-        use crate::map_func::fixture::TestMap;
-        use crate::object_base::fixture::TestObjects;
-        use crate::openttd::SwitchMode;
-        use crate::timer_game_calendar::CalendarDate;
-        use std::cell::Cell;
-        crate::services_assert::isolate_test!(isolate_test_record);
-
-        #[cfg(test)]
-        thread_local! {
-            static TRIGGER_SET: Cell<bool> = const { Cell::new(true) };
-            static COUNTS: Cell<[u32; 3]> = const { Cell::new([0; 3]) }; // [aborts, sets, incs]
-        }
-        extern "C" fn on_abort() {
-            let mut c = COUNTS.get();
-            c[0] += 1;
-            COUNTS.set(c);
-        }
-        extern "C" fn observe(is_set: u8, cls: u8, _total: u32) -> u8 {
-            if cls == GenWorldProgress::GWP_OBJECT.to_underlying() {
-                let mut c = COUNTS.get();
-                c[if is_set != 0 { 1 } else { 2 }] += 1;
-                COUNTS.set(c);
-                if (is_set != 0) == TRIGGER_SET.get() {
-                    crate::genworld::abort_generating_world();
-                }
-            }
-            0
-        }
-
-        let (_map, _objects) = (TestMap::new(6, 6), TestObjects::new());
-        crate::newgrf_object::reset_objects();
-        let shared = Services {
-            map: crate::map_func::fixture::statics(),
-            ..crate::test_tables::SHARED
-        };
-        let costs = crate::test_tables::COMMAND_COSTS;
-        let services = ObjectServices {
-            cost: &raw const costs,
-            shared: &raw const shared,
-            ..crate::test_tables::OBJECTS
-        };
-
-        // Freeform edges on a waterless clear map make `OBJECT_LIGHTHOUSE` (ScaleByWater)
-        // scale to amount 0, reaching `increase_generating_world_progress(GWP_OBJECT)` cleanly;
-        // disabling `OBJECT_TRANSMITTER` skips index 0.
-        settings_game().construction.freeform_edges.set(true);
-        settings_game()
-            .game_creation
-            .landscape
-            .set(LandscapeType::Temperate);
-        crate::timer_game_common::set_calendar_date(CalendarDate::from_base(750_000));
-        // SAFETY: Test-owned spec slot initialized by `reset_objects()` above.
-        unsafe { (*ObjectSpec::get(ObjectType::OBJECT_TRANSMITTER).cast_mut()).views = 0 };
-
-        crate::progress::set_modal_progress(true);
-        crate::network::set_network_dedicated(true);
-        crate::genworld::set_generating(true);
-        crate::genworld::set_progress_observer(Some(observe));
-
-        for (trigger_set, mode, expected_switch, expected_counts) in [
-            (true, GameMode::GM_NORMAL, SwitchMode::SM_MENU, [1, 1, 0]),
-            (false, GameMode::GM_EDITOR, SwitchMode::SM_EDITOR, [1, 1, 1]),
-        ] {
-            TRIGGER_SET.set(trigger_set);
-            COUNTS.set([0; 3]);
-            crate::genworld::clear_abort_for_test();
-            crate::session::set_game_mode(mode);
-            crate::session::set_switch_mode(SwitchMode::SM_NONE);
-            crate::genworld::prepare_generate_world_progress();
-            crate::genworld::generate_world_set_abort_callback(Some(on_abort));
-            // SAFETY: Live test tables; `out`/`tmp`/`aux` are not touched because amount == 0.
-            let outcome = unsafe {
-                generate_objects(
-                    &raw const services,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )
-            };
-            assert!(matches!(outcome, Err(crate::genworld::Failure::Abort)));
-            assert_eq!(COUNTS.get(), expected_counts);
-            assert_eq!(crate::session::switch_mode(), expected_switch);
-        }
-
-        crate::genworld::set_progress_observer(None);
-        crate::genworld::clear_abort_for_test();
-        crate::genworld::set_generating(false);
-        crate::progress::set_modal_progress(false);
-        crate::network::set_network_dedicated(false);
-        crate::newgrf_object::reset_objects();
     }
 }

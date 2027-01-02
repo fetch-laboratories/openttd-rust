@@ -1465,6 +1465,7 @@ fn format_errors(effects: Vec<Effect>) -> String {
     }
 }
 
+#[cfg(feature = "zlib")]
 fn format_stderr(lines: &[String]) -> String {
     if lines.is_empty() {
         "-".to_owned()

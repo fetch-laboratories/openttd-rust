@@ -2524,12 +2524,8 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
 
     if update {
         write_field!(f, old_economy[0].performance_history, score);
-        crate::objects::update_company_hq(
-            // SAFETY: The installed object table lives for the process.
-            unsafe { &*(s.identity.objects)() },
-            c.location_of_hq(),
-            score.cast_unsigned(),
-        );
+        let world = crate::map_func::World::new(s.shared);
+        crate::objects::update_company_hq(&world, c.location_of_hq(), score.cast_unsigned());
         let value = calculate_company_value(s, c, true);
         write_field!(f, old_economy[0].company_value, value);
     }

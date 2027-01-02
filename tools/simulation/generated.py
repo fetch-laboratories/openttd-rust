@@ -1,5 +1,6 @@
 """generated scenario evidence."""
 
+import re
 import shutil
 import struct
 from pathlib import Path
@@ -7,6 +8,14 @@ from typing import NotRequired
 
 from . import core, savegame
 from .core import SNAPSHOT_TICKS, TICKS_PER_DAY
+
+_PROGRESS_LINE = re.compile(r"Map generation percentage complete: (\d+)$")
+_DEDICATED_VERSION = re.compile(
+    r"^(dbg: \[net:3\] (?:Starting dedicated server, version |Network revision name: )).+$"
+)
+_CONSOLE_BANNER = re.compile(
+    rb"^(OpenTTD Game Console Revision \d+ - ).+$", re.MULTILINE
+)
 
 
 class Scenario(core.Scenario):
@@ -316,11 +325,23 @@ def scenarios(soak: bool) -> list[Scenario]:
             "name": "generate-heightmap-worlds",
             "kind": "title",
             "generation_owner": "heightmaps",
-            # Each step starts on Jan 1 and schedules the next on Feb 1 (31 days).
-            "ticks": len(HEIGHTMAP_WORLD_STEPS) * 31 * TICKS_PER_DAY + 200,
+            "ticks": 1,
             "short_checkpoint": True,
+            "video": "-vdedicated",
+            "stdin": _heightmap_worlds_stdin(),
             "settings": {
+                "network": {"server_port": 0, "server_admin_port": 0},
                 "difficulty": {"number_towns": 1, "industry_density": 0},
+                "game_creation": {
+                    "map_x": 6,
+                    "map_y": 6,
+                    "amount_of_rivers": 0,
+                    "generation_seed": 12345,
+                },
+                "construction": {
+                    "freeform_edges": "false",
+                    "map_height_limit": 0,
+                },
             },
         }
     )
@@ -429,6 +450,46 @@ def _check_heightmap_reference_steps(save_dir: Path, step_names: list[str]) -> N
             raise RuntimeError(f"64x128 {aspect} CCW and CW heightmaps did not differ")
 
 
+def _progress_runs(lines: list[str]) -> list[list[int]]:
+    """Split dedicated `-d net=3` generation percentages into one list per world."""
+    runs: list[list[int]] = []
+    for line in lines:
+        if m := _PROGRESS_LINE.search(line):
+            pct = int(m.group(1))
+            if not runs or pct <= runs[-1][-1]:
+                runs.append([pct])
+            else:
+                runs[-1].append(pct)
+    return runs
+
+
+def _check_heightmap_progress(
+    runs: list[list[int]], step_names: list[str]
+) -> list[str]:
+    expected_runs = 1 + len(step_names)
+    if len(runs) != expected_runs:
+        return [
+            f"expected {expected_runs} dedicated progress runs (boot + {len(step_names)} steps), got {len(runs)}"
+        ]
+    problems: list[str] = []
+    by_step = dict(zip(step_names, runs[1:], strict=True))
+    # GWP_LANDSCAPE (5%..14%): temperate/arctic/toyland have total=3 -> 5, 11 (all 3 increments);
+    # tropic has total=15 -> 5, 10; GWP_RIVER (14%..17%) emits 15; corrupt fallback skips both -> 5, 60.
+    for name, expected_prefix in (
+        ("climate-0", [5, 11, 15]),
+        ("climate-1", [5, 11, 15]),
+        ("climate-2", [5, 10, 15]),
+        ("climate-3", [5, 11, 15]),
+        ("corrupt-fallback", [5, 60]),
+    ):
+        got = by_step[name][: len(expected_prefix)]
+        if got != expected_prefix:
+            problems.append(
+                f"{name}: dedicated progress prefix {got} != expected {expected_prefix} (full={by_step[name]})"
+            )
+    return problems
+
+
 def _check_heightmap_worlds(
     scenario: Scenario, run: core.Run, mode: core.Mode, role: core.Role, result: Result
 ) -> None:
@@ -438,10 +499,25 @@ def _check_heightmap_worlds(
     if missing:
         raise RuntimeError(f"{mode}/{role}: missing heightmap step saves: {missing}")
 
+    progress = _progress_runs(run["log"])
+    run["log"] = [
+        _DEDICATED_VERSION.sub(r"\1<version>", line)
+        for line in run["log"]
+        if not line.startswith("dbg: [net:3] Network revision name: ")
+    ]
+    run["stdout"] = _CONSOLE_BANNER.sub(rb"\1<version>", run["stdout"])
     if role == "reference":
         _check_heightmap_reference_steps(save_dir, step_names)
+        for problem in _check_heightmap_progress(progress, step_names):
+            raise RuntimeError(f"{mode}/reference: {problem}")
     else:
-        ref_save_dir = run["dir"].parent / "reference" / "save"
+        ref_dir = run["dir"].parent / "reference"
+        ref_save_dir = ref_dir / "save"
+        ref_progress = _progress_runs(core.log_lines(ref_dir))
+        if progress != ref_progress:
+            result["problems"].append(
+                f"{mode}/progress differs: ref={ref_progress} cand={progress}"
+            )
         for name in step_names:
             diff = core.compare_pair(
                 {
@@ -536,7 +612,20 @@ def check(
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-d", "yapf=3"] if scenario.get("name") == "generate-river-search" else []
+    if scenario.get("name") == "generate-river-search":
+        return ["-d", "yapf=3"]
+    if scenario.get("generation_owner") == "heightmaps":
+        return ["-D", "127.0.0.1", "-G", "12345", "-d", "net=3"]
+    return []
+
+
+def _heightmap_worlds_stdin() -> bytes:
+    lines: list[str] = []
+    for name, commands in HEIGHTMAP_WORLD_STEPS:
+        lines.extend(commands)
+        lines.append(f"save {name}")
+    lines.append("quit")
+    return ("\n".join(lines) + "\n").encode()
 
 
 def _mountain_height_pixel(x: int, y: int, w: int, h: int) -> int:
@@ -567,24 +656,6 @@ def _install_heightmap_worlds(run_dir: Path) -> None:
     header += struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pixels), 0, 0, 0, 0)
     (hm_dir / "mountain.bmp").write_bytes(header + pixels)
     (hm_dir / "corrupt.bmp").write_bytes(b"BM" + b"\0" * 18)
-
-    scripts = run_dir / "scripts"
-    scripts.mkdir(parents=True, exist_ok=True)
-    (scripts / "autoexec.scr").write_text("exec scripts/step-00.scr\n")
-    (scripts / "game_start.scr").write_text("next\n")
-    for idx, (_name, commands) in enumerate(HEIGHTMAP_WORLD_STEPS):
-        lines: list[str] = []
-        if idx > 0:
-            lines.append(f"save {HEIGHTMAP_WORLD_STEPS[idx - 1][0]}")
-        lines.append(
-            f'alias next "schedule on-next-calendar-month scripts/step-{idx + 1:02d}.scr"'
-        )
-        lines.extend(commands)
-        (scripts / f"step-{idx:02d}.scr").write_text("\n".join(lines) + "\n")
-    last_name = HEIGHTMAP_WORLD_STEPS[-1][0]
-    (scripts / f"step-{len(HEIGHTMAP_WORLD_STEPS):02d}.scr").write_text(
-        f'save {last_name}\nalias next ""\n'
-    )
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:

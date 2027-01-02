@@ -276,7 +276,7 @@ pub(crate) fn add_accepted_cargo(
                 );
             }
             _ => {
-                crate::objects::add_accepted_cargo_object(&*c.c.object, tile, acceptance, always);
+                crate::objects::add_accepted_cargo_object(world, tile, acceptance, always);
             }
         }
     }
@@ -297,7 +297,7 @@ pub(crate) fn add_produced_cargo(
                 crate::town::house::add_produced_cargo_town(c.c.town, c.s, tile, produced);
             }
             TileType::MP_OBJECT => {
-                crate::objects::add_produced_cargo_object(&*c.c.object, tile, &mut *produced);
+                crate::objects::add_produced_cargo_object(world, tile, &mut *produced);
             }
             _ => {}
         }
