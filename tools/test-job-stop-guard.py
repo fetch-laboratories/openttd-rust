@@ -6,15 +6,20 @@ issue by hand without an `Owed:` line."""
 import importlib.util
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-SPEC = importlib.util.spec_from_file_location(
-    "job_stop_guard", Path(__file__).with_name("job-stop-guard.py")
-)
+GUARD_PATH = Path(__file__).with_name("job-stop-guard.py")
+AGY_HOOKS = GUARD_PATH.parent.parent / ".agents" / "hooks.json"
+SPEC = importlib.util.spec_from_file_location("job_stop_guard", GUARD_PATH)
 assert SPEC and SPEC.loader
 GUARD: Any = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = GUARD  # dataclasses read the module
@@ -26,6 +31,27 @@ def run(event: object) -> tuple[int, str]:
     stderr = io.StringIO()
     with mock.patch("sys.stdin", stdin), mock.patch("sys.stderr", stderr):
         return GUARD.main(), stderr.getvalue()
+
+
+def run_agy(event: object) -> tuple[int, dict[str, Any]]:
+    stdin = io.StringIO(event if isinstance(event, str) else json.dumps(event))
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    with (
+        mock.patch("sys.stdin", stdin),
+        mock.patch("sys.stdout", stdout),
+        mock.patch("sys.stderr", stderr),
+    ):
+        code = GUARD.main()
+    return code, json.loads(stdout.getvalue())
+
+
+def agy(name: str, args: Mapping[str, object], **extra: object) -> dict[str, object]:
+    return {
+        "hookEventName": "PreToolUse",
+        "toolCall": {"id": "call_1", "name": name, "args": args},
+        **extra,
+    }
 
 
 def bash(command: str) -> dict[str, object]:
@@ -384,6 +410,214 @@ class JobStopGuardTests(unittest.TestCase):
         ):
             with self.subTest(event=event):
                 self.assertEqual(run(event), (0, ""))
+
+
+class GhWatchTests(unittest.TestCase):
+    def test_gh_watch_commands_are_refused_in_foreground_and_background(self) -> None:
+        for command in (
+            "gh run watch 12345 --exit-status",
+            "gh run watch 12345 && gh run view 12345",
+            "gh pr watch 1800",
+            "gh pr checks 1800 --watch",
+            "gh pr checks 1800 -w",
+            "gh pr checks -i 10 -w 1800",
+            "gh pr checks --watch=true 1800",
+        ):
+            for bg in (False, True):
+                event = {
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command, "run_in_background": bg},
+                }
+                with self.subTest(command=command, bg=bg):
+                    code, err = run(event)
+                    self.assertEqual(code, 2)
+                    self.assertIn("tools/ci.py", err)
+
+    def test_gh_status_snapshots_and_mentions_pass(self) -> None:
+        for command in (
+            "gh run view 12345 --json status,conclusion",
+            "gh run list --limit 5",
+            "gh pr checks 1800",
+            "gh pr checks 1800 --json name,state",
+            "gh pr checks 1800 -- -w",
+            "echo gh run watch 12345",
+            'git commit -m "Avoid gh run watch"',
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command)), (0, ""))
+
+
+class AntigravityPreToolUseTests(unittest.TestCase):
+    def _transcript(self, *records: Mapping[str, object]) -> str:
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "transcript_full.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record) + "\n")
+        return path
+
+    def test_run_command_enforces_all_shell_guards(self) -> None:
+        denied = [
+            ("pkill -f openttd", 5000, "manage_task"),
+            ("find / -name x", 5000, "~/storage"),
+            ("sleep 30", 5000, "WaitMsBeforeAsync"),
+            ("gh issue close 1800 -c 'done'", 5000, "residue_holders.py owed 1800"),
+            ("gh run watch 12345 --exit-status", 500, "tools/ci.py"),
+            ("pkill -f openttd", 500, "manage_task"),
+        ]
+        for command, wait_ms, needle in denied:
+            with self.subTest(command=command, wait_ms=wait_ms):
+                code, reply = run_agy(
+                    agy(
+                        "run_command",
+                        {"CommandLine": command, "WaitMsBeforeAsync": wait_ms},
+                    )
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(reply["decision"], "deny")
+                self.assertIn(needle, reply["reason"])
+
+    def test_run_command_allows_safe_and_background_waits(self) -> None:
+        allowed = [
+            {"CommandLine": "git status", "WaitMsBeforeAsync": 5000},
+            {"CommandLine": "sleep 30", "WaitMsBeforeAsync": 500},
+            {"CommandLine": "sleep 30", "WaitMsBeforeAsync": 5000, "IsDaemon": True},
+            {"CommandLine": "sleep 3", "WaitMsBeforeAsync": 5000},
+            {
+                "CommandLine": "gh issue close 1800 --comment $'Done.\\nOwed: nothing'",
+                "WaitMsBeforeAsync": 5000,
+            },
+        ]
+        for args in allowed:
+            with self.subTest(args=args):
+                code, reply = run_agy(agy("run_command", args))
+                self.assertEqual((code, reply), (0, {"decision": "allow"}))
+
+    def test_manage_task_status_denied_unless_unconsumed_timeout_notice(self) -> None:
+        tid = "3247095c-c3f6-4571-9e32-e3122393ccbc/task-5"
+        # No transcript -> denied.
+        code, reply = run_agy(agy("manage_task", {"Action": "status", "TaskId": tid}))
+        self.assertEqual(code, 0)
+        self.assertEqual(reply["decision"], "deny")
+        self.assertIn("t3_background_wait", reply["reason"])
+
+        # Non-status actions always pass.
+        for action in ("kill", "list", "send_input"):
+            with self.subTest(action=action):
+                self.assertEqual(
+                    run_agy(agy("manage_task", {"Action": action, "TaskId": tid})),
+                    (0, {"decision": "allow"}),
+                )
+
+        # Unconsumed timeout notice -> allowed once.
+        notice = {
+            "type": "SYSTEM_MESSAGE",
+            "content": (
+                f"[Message] sender={tid} content=Background command is still "
+                "running after 900s: python3 tools/preflight.py"
+            ),
+        }
+        path = self._transcript(notice)
+        self.assertEqual(
+            run_agy(
+                agy(
+                    "manage_task",
+                    {"Action": "status", "TaskId": tid},
+                    transcriptPath=path,
+                )
+            ),
+            (0, {"decision": "allow"}),
+        )
+
+        # Once a DONE status result appears after the notice, a second poll is denied.
+        done_status = {
+            "type": "GENERIC",
+            "status": "DONE",
+            "content": f"Created At: 2027-01-01T00:00:00Z\nTask: {tid}\nStatus: RUNNING",
+        }
+        path_used = self._transcript(notice, done_status)
+        code, reply = run_agy(
+            agy(
+                "manage_task",
+                {"Action": "status", "TaskId": tid},
+                transcriptPath=path_used,
+            )
+        )
+        self.assertEqual((code, reply["decision"]), (0, "deny"))
+
+        # A second timeout notice re-enables one check.
+        path_again = self._transcript(notice, done_status, notice)
+        self.assertEqual(
+            run_agy(
+                agy(
+                    "manage_task",
+                    {"Action": "status", "TaskId": tid},
+                    transcriptPath=path_again,
+                )
+            ),
+            (0, {"decision": "allow"}),
+        )
+
+    def test_schedule_denies_timers_and_non_daemon_crons(self) -> None:
+        for args in (
+            {
+                "DurationSeconds": 180,
+                "Prompt": "Check build",
+                "TimerCondition": "t/task-1",
+            },
+            {"DurationSeconds": 60, "Prompt": "Check CI"},
+            {"CronExpression": "*/5 * * * *", "Prompt": "Poll build"},
+        ):
+            with self.subTest(args=args):
+                code, reply = run_agy(agy("schedule", args))
+                self.assertEqual((code, reply["decision"]), (0, "deny"))
+                self.assertIn("t3_background_wait", reply["reason"])
+        standing = {
+            "CronExpression": "0 9 * * *",
+            "IsDaemon": True,
+            "Prompt": "Daily summary",
+        }
+        self.assertEqual(run_agy(agy("schedule", standing)), (0, {"decision": "allow"}))
+
+    def test_watch_pull_request_is_denied(self) -> None:
+        for event in (
+            agy(
+                "mcp_t3-code_tool_call",
+                {"name": "watch_pull_request", "arguments": {"url": "https://x"}},
+            ),
+            agy("mcp_t3-code_watch_pull_request", {"url": "https://x"}),
+        ):
+            with self.subTest(event=event):
+                code, reply = run_agy(event)
+                self.assertEqual((code, reply["decision"]), (0, "deny"))
+                self.assertIn("tools/ci.py", reply["reason"])
+        self.assertEqual(
+            run_agy(
+                agy(
+                    "mcp_t3-code_tool_call",
+                    {"name": "t3_background_wait", "arguments": {"taskIds": ["x"]}},
+                )
+            ),
+            (0, {"decision": "allow"}),
+        )
+
+    def test_agents_hooks_json_dispatches_pre_tool_use(self) -> None:
+        config = json.loads(AGY_HOOKS.read_text(encoding="utf-8"))
+        entries = config["openttd-rust-guards"]["PreToolUse"]
+        self.assertEqual(len(entries), 1)
+        command = entries[0]["hooks"][0]["command"]
+        payload = agy("schedule", {"DurationSeconds": 60, "Prompt": "poll"})
+        process = subprocess.run(
+            command,
+            shell=True,
+            cwd=AGY_HOOKS.parent,
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(process.stdout)["decision"], "deny")
 
 
 if __name__ == "__main__":

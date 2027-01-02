@@ -48,6 +48,10 @@ SYSTEM_INCLUDES = (
     *sorted(Path("/usr/lib").glob("llvm-*/lib/clang")),
 )
 HAS_INCLUDE = re.compile(r"""\b__has_include\s*\(\s*["<]([^">]+)""")
+INCLUDE_SOURCE = re.compile(
+    r"""^\s*#\s*include\s*["<]([^">]+\.(?:c|cc|cpp|cxx|mm))[">]""", re.M
+)
+HEADER_EXTENSIONS = (".h", ".hh", ".hpp", ".hxx", ".inc", ".def")
 INCLUDED = re.compile(r"\.(c|cc|cpp|cxx|mm|h|hh|hpp|hxx|inc|def)$")
 
 
@@ -116,28 +120,39 @@ def include_folders(
 
 
 class Listing(NamedTuple):
-    """A folder's headers and sources, relative to the worktree, and the name in
-    each of their `__has_include`s, which a compile can ask for and not find."""
+    """A folder's headers and sources, relative to the worktree, the name in each
+    of their `__has_include`s, and the basenames of any `#include`d C/C++ sources."""
 
     paths: list[str]
     asked: set[str]
+    included_sources: set[str] = set()
 
 
 def listed(folder: Path) -> Listing:
     """What one folder of the worktree holds, read once for many compiles."""
     root = ROOT.resolve()
-    listing = Listing([], set())
+    listing = Listing([], set(), set())
     for parent, _folders, names in os.walk(folder):
         for name in filter(INCLUDED.search, names):
             path = os.path.join(parent, name)
             listing.paths.append(os.path.relpath(path, root))
             with open(path, "rb") as file:
                 text = file.read()
-            if b"__has_include" in text:
-                listing.asked.update(
-                    os.path.basename(asked)
-                    for asked in HAS_INCLUDE.findall(text.decode(errors="replace"))
-                )
+            has_inc = b"__has_include" in text
+            has_cpp_inc = b"#include" in text and any(
+                ext in text for ext in (b".c", b".mm")
+            )
+            if has_inc or has_cpp_inc:
+                decoded = text.decode(errors="replace")
+                if has_inc:
+                    listing.asked.update(
+                        os.path.basename(asked)
+                        for asked in HAS_INCLUDE.findall(decoded)
+                    )
+                if has_cpp_inc:
+                    listing.included_sources.update(
+                        os.path.basename(inc) for inc in INCLUDE_SOURCE.findall(decoded)
+                    )
     return listing
 
 
@@ -152,20 +167,33 @@ def outside_names(folder: Path) -> frozenset[str]:
     )
 
 
-def shadowing(paths: set[str], asked: set[str], outside: set[Path]) -> list[str]:
+def shadowing(
+    paths: set[str],
+    asked: set[str],
+    outside: set[Path],
+    included_sources: set[str] | frozenset[str] = frozenset(),
+) -> list[str]:
     """The paths whose coming or going can change a compile that never read them.
 
     An include finds a different file only where two files share its last
     component: two of these paths, or one of them and a header outside the
     worktree. `__has_include` also answers for a file that is not there
-    (``asked``). Any other path is the only file its name can mean."""
+    (``asked``). Un-included `.c`/`.cpp` sources (retired by most port PRs) are
+    omitted unless some file `#include`s or `__has_include`s their basename (#1798)."""
     counts = Counter(os.path.basename(path) for path in paths)
     foreign = [asked, *(outside_names(folder) for folder in outside)]
     return sorted(
         path
         for path in paths
-        if counts[name := os.path.basename(path)] > 1
-        or any(name in names for names in foreign)
+        if (
+            path.endswith(HEADER_EXTENSIONS)
+            or os.path.basename(path) in included_sources
+            or os.path.basename(path) in asked
+        )
+        and (
+            counts[name := os.path.basename(path)] > 1
+            or any(name in names for names in foreign)
+        )
     )
 
 
@@ -240,13 +268,15 @@ def cached(
     listings = {} if listings is None else listings
     paths: set[str] = set()
     asked: set[str] = set()
+    included_sources: set[str] = set()
     inside, outside = include_folders(argv, env, cwd)
     for folder in inside:
         if folder not in listings:
             listings[folder] = listed(folder)
         paths.update(listings[folder].paths)
         asked.update(listings[folder].asked)
-    text = "\n".join(shadowing(paths, asked, outside)).encode()
+        included_sources.update(listings[folder].included_sources)
+    text = "\n".join(shadowing(paths, asked, outside, included_sources)).encode()
     result = migration.compiler_cache_environment(env, "check")
     # ccache hashes CPATH as it stands in the direct key, and it names a folder
     # of this worktree, so no other worktree's entry hit without preprocessing
