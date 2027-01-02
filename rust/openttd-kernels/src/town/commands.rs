@@ -2,6 +2,7 @@
 //! Town commands, authority actions and ordered deletion. Post-destruction code never
 //! resolves an ID.
 use super::founding::FoundingServices;
+use super::record::TownRef;
 use super::{
     Engine, TOWN_POOL, Town, TownAction, TownActions, TownDirectoryInvalidateWindowData, TownID,
     engine,
@@ -608,10 +609,10 @@ pub(crate) unsafe fn get_mask_of_town_actions(
                 if i32::from(unsafe { (*t).ratings[usize::from(cid.base())] })
                     >= RATING_BRIBE_MAXIMUM
                 {
-                    if super::TownRef(t).exclusivity() == current_company() {
+                    if TownRef(t).exclusivity() == current_company() {
                         continue;
                     }
-                    if super::TownRef(t).exclusive_counter() == 0 {
+                    if TownRef(t).exclusive_counter() == 0 {
                         continue;
                     }
                 }
@@ -619,7 +620,7 @@ pub(crate) unsafe fn get_mask_of_town_actions(
             // Is the company not able to buy exclusive rights?
             if cur == TownAction::BuyRights
                 && (!settings_game().economy.exclusive_rights.get()
-                    || super::TownRef(t).exclusive_counter() != 0)
+                    || TownRef(t).exclusive_counter() != 0)
             {
                 continue;
             }

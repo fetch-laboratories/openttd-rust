@@ -3,7 +3,6 @@
 //! record readers `GetCompanyRecolourOffset` and `GetCompanyInfo`. Expectations follow
 //! `company_base.h`, `pool_type.hpp` and `newgrf_commons.cpp`.
 use super::*;
-use crate::company::CompanyRef;
 use crate::test_kit::TestCompanies;
 use crate::test_tables::COMPANY_IDENTITY;
 use std::cell::RefCell;
@@ -169,6 +168,8 @@ fn free_unit_numbers_reuse_the_lowest() {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static LIFECYCLE_LOG: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) };
+    static EXPECTED_COMPANY: std::cell::Cell<(CompanyID, StringID)> =
+        const { std::cell::Cell::new((CompanyID::Invalid, StringID::from_base(0))) };
 }
 
 fn log_lifecycle(label: impl Into<String>, id: CompanyID) {
@@ -200,16 +201,22 @@ fn new_company_sets_construction_limits_and_invalidates_performance_detail() {
         if let crate::window_func::testing::Effect::InvalidateWindowData(cls, num, data, gui) =
             *effect
         {
+            let (expected_id, expected_name) = EXPECTED_COMPANY.get();
+            let bound = get_if_valid(expected_id).is_some_and(|c| {
+                let r = CompanyRef(c);
+                r.index() == expected_id && r.name_1() == expected_name
+            });
             LIFECYCLE_LOG.with_borrow_mut(|log| {
-                log.push((
-                    format!("{cls:?} {} {data} {gui}", num.base()),
-                    get_num_items() > 0,
-                ));
+                log.push((format!("{cls:?} {} {data} {gui}", num.base()), bound));
             });
         }
     }));
 
     assert!(can_allocate_item());
+    EXPECTED_COMPANY.set((
+        CompanyID::from_base(0),
+        crate::table::strings::STR_SV_UNNAMED,
+    ));
     let c0 = new_company(crate::table::strings::STR_SV_UNNAMED, false);
     // SAFETY: `c0` is a live company in `COMPANY_POOL`.
     unsafe {
@@ -228,6 +235,7 @@ fn new_company_sets_construction_limits_and_invalidates_performance_detail() {
     );
     assert_eq!(take_lifecycle_log(), vec![(expected_inv.clone(), true)]);
 
+    EXPECTED_COMPANY.set((CompanyID::from_base(3), crate::table::strings::STR_NULL));
     let c3 = new_company_at(
         CompanyID::from_base(3),
         crate::table::strings::STR_NULL,

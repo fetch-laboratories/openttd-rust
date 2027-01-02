@@ -321,7 +321,18 @@ fn load_check_replaces_unavailable_names() {
     load_check_companies_clear();
 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-    let (_companies, services, _) = fixture(&codec);
+    let _ai = crate::ai::tests::Fixture::new();
+    let live_id = CompanyID::from_base(2);
+    let live_host = crate::ai::tests::company(2, true);
+    crate::command_post::bind(command_post());
+    let shared = leak(Services {
+        company_identity: crate::test_kit::company_identity,
+        ..crate::test_tables::SHARED
+    });
+    let services = OpenTTDSaveLoadServices {
+        shared,
+        ..codec.services()
+    };
     let fields = [field(FILE_STRINGID, b"name_1"), field(FILE_STRING, b"name")].concat();
     let row =
         |name_1: u16, name: &[u8]| [&name_1.to_be_bytes()[..], &gamma(name.len()), name].concat();
@@ -361,6 +372,8 @@ fn load_check_replaces_unavailable_names() {
     );
     load_check_companies_clear();
     assert!(previewed().is_empty());
+    assert!(crate::company_base::is_valid_id(live_id));
+    assert_eq!(crate::ai::instance(live_id), live_host);
 }
 
 /// `CompanyID(index)` narrows the array index to 8 bits before the pool sees it: an index from

@@ -83,7 +83,8 @@ mod tests {
         crate::services_assert::isolate_test!(isolate_test_check, failed);
         let mut companies = crate::test_kit::TestCompanies::new();
         let c = companies.add(CompanyID::from_base(0), |_| {});
-        TABLE.set(&crate::test_tables::TYPE_AVAILABILITY);
+        let s = &crate::test_tables::TYPE_AVAILABILITY;
+        TABLE.set(s);
         let shared = leak(Shared {
             type_availability: table,
             ..crate::test_tables::SHARED

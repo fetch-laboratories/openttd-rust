@@ -256,6 +256,10 @@ impl Company {
 ///
 /// # Safety
 /// `item` is a live, bound item of [`COMPANY_POOL`] during `PoolCore::clean`.
+#[expect(
+    unsafe_code,
+    reason = "PoolRecord::on_clean hook takes a raw pool record pointer"
+)]
 unsafe fn on_clean_company(item: *mut Company) {
     crate::ai::release(CompanyRef(item).index());
 }
