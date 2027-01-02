@@ -43,11 +43,26 @@ def blobs(
     return found
 
 
-def gh(*arguments: str, cwd: Path | None = None, capture_stderr: bool = False) -> str:
+def gh(
+    *arguments: str,
+    cwd: Path | None = None,
+    capture_stderr: bool = False,
+    start_new_session: bool = False,
+) -> str:
     if not capture_stderr:
-        return subprocess.check_output(["gh", *arguments], cwd=cwd, text=True)
+        return subprocess.check_output(
+            ["gh", *arguments],
+            cwd=cwd,
+            text=True,
+            start_new_session=start_new_session,
+        )
     return subprocess.run(
-        ["gh", *arguments], cwd=cwd, check=True, capture_output=True, text=True
+        ["gh", *arguments],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+        start_new_session=start_new_session,
     ).stdout
 
 

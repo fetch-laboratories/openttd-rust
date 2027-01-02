@@ -36,13 +36,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 
 ## CI administration
 
-- PRs changing `.github/workflows/` need a reviewed **bootstrap Full** at head, which `ci.py` dispatches only once the head has its preflight stamp. After source acceptance and that preflight, root reviews the workflow and checks tool-call compatibility with open branches (runs take workflows from base, tools from head). The [routine agent](team.md#routine-agent) then:
-  1. unsets `CI_ON_DEMAND`;
-  2. runs `python3 tools/ci.py request PR --profile full --bootstrap`;
-  3. restores `CI_ON_DEMAND=true` once `plan` succeeds;
-  4. runs `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N` for each PR pushed in that window.
-
-  Record both variable changes on the PR. Root clears queueing; implementer pushes nothing in between.
+- PRs changing `.github/workflows/` need a reviewed **bootstrap Full** at head, which `ci.py` dispatches only once the head has its preflight stamp. After source acceptance and that preflight, root reviews the workflow and checks tool-call compatibility with open branches (runs take workflows from base, tools from head). The [routine agent](team.md#routine-agent) then runs `python3 tools/ci.py bootstrap PR --agent PATH --model MODEL --effort EFFORT` in the background (manages the `CI_ON_DEMAND` window, invalidation, audit comment and wait). Root clears queueing; implementer pushes nothing in between.
 - Paid runners / macOS deferral: [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md), [ADR 0044](adr/0044-supported-targets-no-releases.md) ([jobs and profiles](ci.md#jobs-and-profiles)).
 
 ## Cleanup
