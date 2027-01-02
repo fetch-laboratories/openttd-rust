@@ -880,7 +880,7 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
 
     /// `Get(index)`: the record at `index`. It asserts the pool's extent, not the type.
     pub(crate) fn get(index: StationID) -> *mut BaseStation {
-        BaseStation::get(index)
+        STATION_POOL.get(index)
     }
 
     /// `GetIfValid(index)`: the station if the index is a valid index for this type, else null.

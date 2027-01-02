@@ -3124,7 +3124,7 @@ fn companies_gen_statistics(s: &Services) {
                 infrastructure,
                 station
             )));
-            cost = cost.saturating_add(crate::station_lifecycle::airport_maintenance_cost_with(
+            cost = cost.saturating_add(crate::station_lifecycle::airport_maintenance_cost(
                 c.index(),
             ));
 

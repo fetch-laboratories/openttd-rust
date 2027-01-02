@@ -280,7 +280,7 @@ pub(crate) fn get_monthly_infrastructure_costs(
         }
 
         Infrastructure::INFRASTRUCTURE_AIRPORT => {
-            crate::station_lifecycle::airport_maintenance_cost_with(index)
+            crate::station_lifecycle::airport_maintenance_cost(index)
         }
 
         _ => 0,

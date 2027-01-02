@@ -22,7 +22,7 @@ use crate::newgrf_engine::TRAININFO_DEFAULT_VEHICLE_WIDTH;
 use crate::sprite::SpriteBounds;
 use crate::vehicle::viewport::{update_place_on_viewport, update_viewport};
 
-use crate::base_station_base::{self, BaseStation, Station};
+use crate::base_station_base::{self, Station};
 use crate::bridge::get_bridge_spec;
 use crate::command::PostedCommand;
 use crate::command_type::DoCommandFlags;
@@ -1055,7 +1055,7 @@ impl Game<'_> {
         v: Handle,
     ) -> (i32, i32, i32) {
         let world = self.world();
-        let st = Self::station_get(station_id);
+        let st = Station::get(station_id);
         let station_ahead = (crate::station::get_platform_length_in_direction(
             world,
             tile,
@@ -1100,11 +1100,6 @@ impl Game<'_> {
             station_ahead,
             station_length,
         )
-    }
-
-    /// `Station::Get(station)`.
-    fn station_get(station: StationID) -> *mut BaseStation {
-        Station::get(station)
     }
 
     /// `Train::GetCurveSpeedLimit`: computes train speed limit caused by curves. Returns the
@@ -2336,7 +2331,7 @@ impl Game<'_> {
         v.vehicle().set_last_station_visited(station);
 
         /* check if a train ever visited this station before */
-        let st = Self::station_get(station);
+        let st = Station::get(station);
         let had = base_station_base::had_vehicle_of_type(st);
         if had & StationHadVehicleOfType::HVOT_TRAIN == StationHadVehicleOfType::HVOT_NONE {
             base_station_base::set_had_vehicle_of_type(
@@ -4019,7 +4014,7 @@ impl Game<'_> {
                 .current_order()
                 .is_type(OrderType::OT_GOTO_STATION)
             {
-                let st = Self::station_get(
+                let st = Station::get(
                     this.vehicle()
                         .current_order()
                         .get_destination()

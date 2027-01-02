@@ -683,15 +683,9 @@ pub(crate) unsafe fn delete_station(shared: &Shared, st: *mut BaseStation) {
     );
 }
 
-/// `AirportMaintenanceCost`: the maintenance cost of all airports of a company, for the windows,
-/// which have no table.
+/// `AirportMaintenanceCost`: the maintenance cost of all airports of a company.
 #[must_use]
 pub fn airport_maintenance_cost(owner: CompanyID) -> i64 {
-    airport_maintenance_cost_with(owner)
-}
-
-/// `AirportMaintenanceCost`: the maintenance cost of all airports of a company.
-pub(crate) fn airport_maintenance_cost_with(owner: CompanyID) -> i64 {
     let mut total: i64 = 0;
     for st in Station::iterate() {
         if base_station_base::owner(st) == owner

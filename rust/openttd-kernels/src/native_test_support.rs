@@ -421,12 +421,11 @@ pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
 /// Allocate a `BaseStation` directly in `STATION_POOL` at `index` with `xy = tile` (no side
 /// effects), for `src/tests/orders.cpp`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_station_new_at(index: u16, tile: u32) -> *mut BaseStation {
-    crate::base_station_base::new_station_at(
-        crate::station_type::StationID::from_base(index),
-        crate::tile_type::TileIndex::from_base(tile),
-    )
-    .expect("test station slot must be free")
+pub extern "C" fn openttd_test_station_new_at(
+    index: crate::station_type::StationID,
+    tile: TileIndex,
+) -> *mut BaseStation {
+    crate::base_station_base::new_station_at(index, tile).expect("test station slot must be free")
 }
 
 /// Delete a `BaseStation` directly from `STATION_POOL` (no side effects), for

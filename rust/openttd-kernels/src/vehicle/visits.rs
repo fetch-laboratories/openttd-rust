@@ -92,14 +92,6 @@ impl Services {
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.refit.common.orders
     }
-    /// `Station::GetIfValid`.
-    fn station_if_valid(id: StationID) -> *mut BaseStation {
-        Station::get_if_valid(id)
-    }
-    /// `Station::Get(id)`.
-    fn station_base(id: StationID) -> *mut BaseStation {
-        Station::get(id)
-    }
 }
 
 /// `v->orders`, the vehicle's order list or null, read in place.
@@ -140,7 +132,7 @@ pub(crate) struct IncreaseStats {
 )]
 pub(crate) fn increase_stats(_s: &Services, a: IncreaseStats) {
     let st = a.st;
-    let st2 = Services::station_base(a.next_station_id);
+    let st2 = Station::get(a.next_station_id);
     let first_id = goods_link_graph(st, a.cargo);
     let second_id = goods_link_graph(st2, a.cargo);
     let mut lg = std::ptr::null_mut();
@@ -513,7 +505,7 @@ impl Refresher {
             .view()
             .get_destination()
             .to_station_id();
-        let st = Services::station_if_valid(
+        let st = Station::get_if_valid(
             span.order(usize::from(cur.base()))
                 .view()
                 .get_destination()
@@ -525,7 +517,7 @@ impl Refresher {
         {
             return;
         }
-        let st_to = Services::station_base(next_station);
+        let st_to = Station::get(next_station);
         for cargo in 0..CargoType::NUM_CARGO.base() {
             /* Refresh the link and give it a minimum capacity. */
 
@@ -831,7 +823,7 @@ pub(crate) fn percent_filled(
     let is_loading = front.current_order().is_type(OrderType::OT_LOADING);
 
     /* The station may be nullptr when the (colour) string does not need to be set. */
-    let st = Services::station_if_valid(front.last_station_visited());
+    let st = Station::get_if_valid(front.last_station_visited());
     native_assert!(colour.is_none() || (!st.is_null() && is_loading));
 
     let order_no_load = is_loading && front.current_order().load_type() == OrderLoadType::NoLoad;
@@ -905,7 +897,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
             || v.current_order().unload_type() != OrderUnloadType::NoUnload)
     {
         increase_vehicle_stats(
-            Services::station_base(v.last_loading_station()),
+            Station::get(v.last_loading_station()),
             v,
             v.last_station_visited(),
             travel_time as u32,
@@ -927,11 +919,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         WindowNumber::from(v.last_station_visited()),
     );
 
-    crate::station_base::mark_tiles_dirty(
-        s.shared,
-        Services::station_base(v.last_station_visited()),
-        true,
-    );
+    crate::station_base::mark_tiles_dirty(s.shared, Station::get(v.last_station_visited()), true);
     v.set_cur_speed(0);
     crate::vehicle_base::mark_dirty(v, s.vehicles().scheduler());
 }
@@ -979,7 +967,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     }
 
     crate::orders::make_leave_station(v);
-    let st = Services::station_base(v.last_station_visited());
+    let st = Station::get(v.last_station_visited());
     cancel_reservation(v, StationID::Invalid, st, s);
     // SAFETY: The live station's queue owner; the vehicle's record is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
