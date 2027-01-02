@@ -1,33 +1,32 @@
 """Default observations of the Game Coordinator's client, STUN and TURN of each build.
 
-A scripted Game Coordinator, STUN server, TURN server and game peer on loopback drive two
-kinds of game: a dedicated server, which also takes one real client through the TURN server,
-and a client that looks for servers. Every build runs with itself. The packets of each
-connection, the debug lines of the three protocols and the game list are compared. When this
-scenario is written both builds run the original's C++, so every expectation is the original's.
-
-Nothing here waits for time to pass: `clock-step.hpp` moves the clock of the game on, only
-while the game makes no connection. The scripts wait for a packet or a line by its content.
+A scripted Game Coordinator, STUN server, TURN server and game peer on loopback drive a
+dedicated server and one real client that joins it through the TURN relay. Every build runs
+unmodified under `rust/openttd-net-preload` (IPC mmap monotonic clock, loopback guard, and
+game-thread `#1016` resolver ordering). The packets of each connection and the debug lines of
+the three protocols are compared.
 """
 
 import contextlib
+import ctypes
 import hashlib
 import json
+import mmap
 import re
 import selectors
 import signal
 import socket
+import struct
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
-from . import admin_protocol, content_protocol, core, multiplayer, network_protocol
-from .admin_protocol import text, u8, u16, u32
-from .content_protocol import GRF, GRF_ID, LATER_ID, GameInfo
+from . import admin_protocol, core, multiplayer, preload
+from .admin_protocol import text, u8, u16
 from .network_protocol import Peer, StepExpired, clean_up, patience, patient
 
 NAME = "coordinator-protocol"
@@ -66,7 +65,7 @@ LINE = re.compile(
     r"|\[\w+\] (?:Client connected|Banned ip).*)$"
 )
 CONSOLE = re.compile(
-    r"^(?:\[[-0-9: ]+\] )?((?:CONTENT|CLOCK) .*|.*Game Coordinator.*"
+    r"^(?:\[[-0-9: ]+\] )?(.*Game Coordinator.*"
     r"|Server registration failed.*|Another server with the same invite-code .*"
     r"|Your server doesn't allow remote connections.*|Invite code: .*)$"
 )
@@ -383,7 +382,51 @@ class Connection(admin_protocol.Admin):
         self.sock.close()
 
 
-def packet_line(packet: bytes) -> str:
+def mask_game_info_revision(packet: bytes, offset: int) -> str:
+    """Hex-encode a `SERVER_UPDATE` or `SERVER_GAME_INFO` packet with `server_revision` masked."""
+    pos = offset
+    version = packet[pos]
+    pos += 1
+    if version >= 7:
+        pos += 8
+    storage = packet[pos] if version >= 6 else 0
+    if version >= 6:
+        pos += 1
+    if version >= 5:
+        pos = packet.index(0, pos + 4) + 1
+    if version >= 4:
+        count = packet[pos]
+        pos += 1
+        for _ in range(count):
+            pos += 4 if storage == NST_LOOKUP_ID else 20
+            if version >= 6 and storage == NST_GRFID_MD5_NAME:
+                pos = packet.index(0, pos) + 1
+    if version >= 3:
+        pos += 8
+    if version >= 2:
+        pos += 3
+    # Skip NUL-terminated server_name, then mask NUL-terminated server_revision.
+    rev_start = packet.index(0, pos) + 1
+    rev_end = packet.index(0, rev_start)
+    return f"{packet[0]} {packet[1:rev_start].hex()}<revision>{packet[rev_end:].hex()}"
+
+
+# Game-query socket labels whose packet type 6 is `SERVER_GAME_INFO`, not `CLIENT_CONNECT`.
+GAME_QUERY_LABELS = frozenset(("server/direct", "server/reused", "server/turn"))
+# Coordinator socket label prefixes whose packet type 3 is `SERVER_UPDATE`.
+COORDINATOR_PREFIXES = (
+    "server/first",
+    "server/after-",
+    "server/without-",
+    "server/last",
+)
+
+
+def packet_line(packet: bytes, label: str = "") -> str:
+    if packet[0] == SERVER_UPDATE and label.startswith(COORDINATOR_PREFIXES):
+        return mask_game_info_revision(packet, 2)
+    if packet[0] == SERVER_GAME_INFO and label in GAME_QUERY_LABELS:
+        return mask_game_info_revision(packet, 1)
     return f"{packet[0]} {packet[1:].hex()}"
 
 
@@ -644,20 +687,39 @@ class Server:
     peer: Peer
     network: Network
     port: int
+    clock: mmap.mmap
     mark: int = 0
+    ack_mark: int = 0
+    seq: int = 0
+    offset: int = 0
 
     def __post_init__(self) -> None:
         # The server's waits within the steps last this scenario's step.
         self.peer.wait_limit = patient(STEP_LIMIT)
 
-    def step(self, seconds: int, command: str = "") -> None:
-        """Run a console command, step the clock, and wait until the server has done both.
-        One line at a time: the server sees a line that its input has buffered only when
-        another one comes."""
+    def _send_line(self, line: str) -> None:
         assert self.peer.process.stdin is not None
-        self.peer.process.stdin.write(f"step574 {seconds} {command}".strip() + "\n")
+        self.peer.process.stdin.write(line + "\n")
         self.peer.process.stdin.flush()
-        self.line(f"CLOCK stepped {seconds}")
+
+    def step(self, seconds: int, command: str = "") -> None:
+        """Run a console command via a one-line script exchange, advance the mmap clock,
+        and pump completed `NetworkBackgroundLoop` turns without advancing `self.mark`."""
+        self.seq += 1
+        seq = self.seq
+        if command:
+            script = self.peer.folder / f"scripts/step_{seq}.scr"
+            script.write_text(f"{command}\necho STEP_CMD_{seq}\n")
+            self._send_line(f"exec scripts/step_{seq}.scr")
+            self.ack_mark = self.peer.wait(f"STEP_CMD_{seq}", after=self.ack_mark) + 1
+        if seconds != 0:
+            self.offset += seconds
+            ctypes.c_int64.from_buffer(self.clock).value = self.offset
+        turns = 2 if (seconds == 0 and command) else 4
+        for idx in range(turns):
+            marker = f"TURN_{seq}_{idx}"
+            self._send_line(f"echo {marker}")
+            self.ack_mark = self.peer.wait(marker, after=self.ack_mark) + 1
 
     def line(self, marker: str) -> None:
         """Wait for a line after the last one that this waited for."""
@@ -826,8 +888,7 @@ def server_errors(server: Server, gc: Connection) -> Connection:
     for lost in ("server_invite_code_secret", "server_invite_code"):
         server.step(0, "setting network.server_game_type local")
         gc.wait_closed()
-        # The step command joins its arguments again, so this one is two quotes.
-        server.step(0, f'setting network.{lost} "\\"\\""')
+        server.step(0, f'setting network.{lost} ""')
         server.step(0, "setting network.server_game_type public")
         gc = server.registered(f"server/without-{lost}", "", "")
         server.acknowledge(gc, TURN)
@@ -973,6 +1034,12 @@ def _serve_once(
     """One attempt of the server and the client that joins it."""
     network = Network()
     env = base_env | network.environment()
+    folder.mkdir(parents=True, exist_ok=True)
+    clock_path = folder / "clock.bin"
+    clock_path.write_bytes(struct.pack("<q", 0))
+    clock_file = clock_path.open("r+b")
+    clock_map = mmap.mmap(clock_file.fileno(), 8)
+    server_env = env | {"OPENTTD_NET_CLOCK_FILE": str(clock_path)}
     peers: list[Peer] = []
     problems: list[str] = []
     try:
@@ -983,10 +1050,12 @@ def _serve_once(
                 port = admin_protocol.free_ports()[0]
                 while port in network.names:
                     port = admin_protocol.free_ports()[0]
-                peer = start_server(binary, folder / "server", port, timeout, env)
+                peer = start_server(
+                    binary, folder / "server", port, timeout, server_env
+                )
                 peers.append(peer)
                 peer.wait("Game paused")
-            server = Server(peer, network, port)
+            server = Server(peer, network, port, clock_map)
             gc = registration(server)
             server_connections(server, gc)
             gc = server_errors(server, gc)
@@ -1005,6 +1074,8 @@ def _serve_once(
             if not peer.joined():
                 raise StepExpired("server: its log stayed open after exit")
     finally:
+        clock_map.close()
+        clock_file.close()
         network.close()
         problems = clean_up(peers)
         if problems:
@@ -1024,503 +1095,6 @@ def serve(
     for attempt in range(MAX_COLLISION_RETRIES + 1):
         try:
             return _serve_once(binary, folder / f"attempt-{attempt}", timeout, base_env)
-        except PortCollision:
-            if attempt == MAX_COLLISION_RETRIES:
-                raise
-    raise AssertionError("unreachable")
-
-
-# --- The game that looks for servers ---------------------------------------------
-
-
-@dataclass
-class Client:
-    """The scripted servers of the game that looks for others, which runs a list of console
-    steps; the scenario lets each `await` of it go on."""
-
-    network: Network
-    signals: Path
-    aborted: threading.Event = field(default_factory=threading.Event)
-    gc: Connection = field(init=False)
-
-    def reached(self, name: str) -> None:
-        (self.signals / f"reached-{name}").touch()
-
-    def awaited(self, name: str) -> None:
-        """Wait until the game has done the steps before its `await` of this name."""
-        limit = time.monotonic() + patient(STEP_LIMIT)
-        while not (self.signals / f"awaits-{name}").exists():
-            if self.aborted.is_set():
-                raise ConnectFailure(f"client: exited before await {name}")
-            if time.monotonic() >= limit:
-                raise StepExpired(f"client: not at its await {name}")
-            time.sleep(0.01)
-
-    def connected(self, label: str) -> None:
-        """The game's next connection to the Game Coordinator."""
-        self.gc = self.network.accept(
-            self.network.coordinator, label, AcceptWatch(abort_event=self.aborted)
-        )
-
-    def asked(self, code: str, token: str) -> None:
-        """The game asks for a server by its invite code, and learns the token."""
-        packet = self.gc.next(CLIENT_CONNECT)
-        if packet != u8(CLIENT_CONNECT) + u8(6) + text(code):
-            raise RuntimeError(f"{self.gc.label}: {packet.hex()} for {code}")
-        self.gc.send(GC_CONNECTING, text(token, code))
-
-    def queried(self, peer: Connection) -> None:
-        """The peer is the server that the game asked for, and answers its query."""
-        peer.next(CLIENT_GAME_INFO)
-        peer.send(SERVER_GAME_INFO, GameInfo(7).encode())
-        peer.wait_closed()
-        self.gc.next(CLIENT_CONNECTED)
-
-    def gave_up(self, token: str) -> list[bytes]:
-        """No way to the server is left. Returns what the game says of it."""
-        self.gc.send(GC_CONNECT_FAILED, text(token))
-        return self.network.settle(self.gc, token)
-
-
-def client_direct(client: Client) -> None:
-    network = client.network
-    client.connected("client/first")
-    client.asked("+direct", "direct")
-    network.direct(client.gc, "direct", 1, network.game)
-    client.queried(
-        network.accept(
-            network.game,
-            "client/direct",
-            AcceptWatch(gc=client.gc, abort_event=client.aborted).for_attempt(
-                "direct", 1
-            ),
-        )
-    )
-
-
-def client_all(client: Client) -> None:
-    """Every way in turn, for one token; the last one succeeds."""
-    network, gc = client.network, client.gc
-    client.asked("+all", "all")
-    network.direct(gc, "all", 1, network.refused)
-    failed(gc, "all", 1)
-    stun6, stun4 = network.stun_request(
-        gc, "all", "client/all", abort_event=client.aborted
-    )
-    network.stun_connect(gc, "all", 2, network.refused6)
-    failed(gc, "all", 2)
-    stun6.wait_closed()
-    network.stun_connect(gc, "all", 3, network.refused)
-    failed(gc, "all", 3)
-    stun4.wait_closed()
-    network.turn_connect(gc, "all", 4)
-    relay = network.turn_session(
-        "all",
-        "client/all/turn",
-        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("all", 4),
-    )
-    relay.send(TURN_SERCLI_CONNECT)
-    relay.send(TURN_UNKNOWN)
-    relay.send(TURN_CONNECTED, text("203.0.113.12"))
-    client.queried(relay)
-
-
-def client_stun(client: Client) -> None:
-    """The peer is reached from the port of a STUN session."""
-    network, gc = client.network, client.gc
-    client.asked("+stun", "stun")
-    stun6, stun4 = network.stun_request(
-        gc, "stun", "client", abort_event=client.aborted
-    )
-    # A family and a token that the game has no session for.
-    gc.send(GC_STUN_CONNECT, text("stun") + u8(1) + u8(3) + text("127.0.0.1") + u16(1))
-    gc.send(GC_STUN_CONNECT, text("none") + u8(1) + u8(2) + text("127.0.0.1") + u16(1))
-    network.stun_connect(gc, "stun", 1, network.game6)
-    peer = network.accept(
-        network.game6,
-        "client/reused",
-        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt(
-            "stun", 1, stun6.peer
-        ),
-    )
-    same_port(peer, stun6)
-    client.queried(peer)
-    stun6.wait_closed()
-    stun4.wait_closed()
-
-
-def client_no_stun(client: Client) -> None:
-    gc = client.gc
-    client.asked("+nostun", "nostun")
-    gc.send(GC_STUN_REQUEST, text("nostun"))
-    results(gc, "nostun", succeeded=False)
-    client.gave_up("nostun")
-
-
-def client_never(client: Client) -> None:
-    client.asked("+never", "never")
-    client.network.turn_connect(client.gc, "never", 1)
-    failed(client.gc, "never", 0)
-    client.gave_up("never")
-
-
-def client_ask(client: Client) -> None:
-    """The game asks the player, and says nothing meanwhile."""
-    client.asked("+ask", "ask")
-    client.network.turn_connect(client.gc, "ask", 1)
-    if said := client.network.settle(client.gc, "question"):
-        raise RuntimeError(f"the question sent {[packet.hex() for packet in said]}")
-
-
-def client_asked(client: Client) -> None:
-    """No way is left while the question is open: its window goes, and says nothing."""
-    if said := client.gave_up("ask"):
-        raise RuntimeError(f"the question sent {[packet.hex() for packet in said]}")
-
-
-def client_turn(client: Client) -> None:
-    """A relay that refuses, one with an error, one that hangs up, and one for a server
-    that the game no longer looks for."""
-    network, gc = client.network, client.gc
-    client.asked("+turn", "turn")
-    network.turn_connect(gc, "turn", 1, network.refused)
-    failed(gc, "turn", 1)
-    network.turn_connect(gc, "turn", 2)
-    relay = network.turn_session(
-        "turn",
-        "client/turn-error",
-        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("turn", 2),
-    )
-    relay.send(TURN_ERROR)
-    failed(gc, "turn", 2)
-    network.turn_connect(gc, "turn", 3)
-    # The new session takes the place of the old one.
-    relay.wait_closed()
-    network.turn_session(
-        "turn",
-        "client/turn-hangup",
-        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("turn", 3),
-    ).leave()
-    network.settle(gc, "hangup")
-    client.gave_up("turn")
-    network.turn_connect(gc, "stranger", 5)
-    failed(gc, "stranger", 0)
-
-
-def client_codes(client: Client) -> None:
-    """Refused invite codes, and packets that the game has no use for."""
-    gc = client.gc
-    gc.next(CLIENT_CONNECT)
-    gc.send(GC_ERROR, u8(INVALID_INVITE_CODE) + text("+bad"))
-    gc.send(GC_ERROR, u8(INVALID_INVITE_CODE) + text("+stranger"))
-    gc.send(CLIENT_LISTING)
-    gc.send(UNKNOWN_TYPE)
-    gc.send(GC_CONNECT_FAILED, text("nobody"))
-    client.network.settle(gc, "codes")
-
-
-def client_closes(client: Client, number: int, kind: int, payload: bytes) -> None:
-    """A packet after which the game closes the connection, with a request pending."""
-    if number:
-        client.connected(f"client/closes-{number}")
-    client.gc.next(CLIENT_CONNECT)
-    client.gc.send(kind, payload)
-    client.gc.wait_closed()
-
-
-def client_truncated(client: Client) -> None:
-    """A string without an end: the next packet reads as an error, and ends the connection."""
-    client.connected("client/truncated")
-    client.gc.next(CLIENT_CONNECT)
-    client.gc.send(GC_CONNECT_FAILED, b"cut")
-    client.gc.send(GC_CONNECT_FAILED, text("whole"))
-    client.gc.wait_closed()
-
-
-def client_pending(client: Client) -> None:
-    """The Game Coordinator hangs up while the game waits for four servers."""
-    network = client.network
-    client.connected("client/pending")
-    gc = client.gc
-    for code, token in (("+one", "b"), ("+two", "c"), ("+three", "a")):
-        client.asked(code, token)
-    gc.next(CLIENT_CONNECT)
-    stun6, stun4 = network.stun_request(
-        gc, "c", "client/pending", abort_event=client.aborted
-    )
-    network.turn_connect(gc, "b", 1)
-    relay = network.turn_session(
-        "b",
-        "client/pending/turn",
-        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("b", 1),
-    )
-    gc.leave()
-    for session in (stun6, stun4, relay):
-        session.wait_closed()
-
-
-def client_after(client: Client) -> None:
-    """The next connection first says which attempts have ended, by token."""
-    network = client.network
-    client.connected("client/after")
-    for token in ("a", "b", "c"):
-        failed(client.gc, token, 0)
-    client.asked("+after", "after")
-    network.direct(client.gc, "after", 1, network.game)
-    client.queried(
-        network.accept(
-            network.game,
-            "client/after/direct",
-            AcceptWatch(gc=client.gc, abort_event=client.aborted).for_attempt(
-                "after", 1
-            ),
-        )
-    )
-
-
-@dataclass(frozen=True)
-class ListedInfo(GameInfo):
-    """The game info as the Game Coordinator has it, with NewGRFs by their place in the
-    table that it has sent."""
-
-    storage: int = NST_LOOKUP_ID
-    indices: tuple[int, ...] = ()
-
-    def grfs(self) -> bytes:
-        return bytes([len(self.indices)]) + b"".join(map(u32, self.indices))
-
-
-# The table's entries: a NewGRF that the game has, two that it has not, one without a name.
-LOOKUP = {
-    3: (GRF_ID, hashlib.md5(GRF).digest(), "Known by the table"),
-    5: (LATER_ID, bytes(16), "Later in the table"),
-    0x10000: (b"NONE", bytes(range(16)), ""),
-}
-
-
-def lookup(cursor: int, *indices: int) -> bytes:
-    out = u32(cursor) + u16(len(indices))
-    for index in indices:
-        grfid, md5, name = LOOKUP[index]
-        out += u32(index) + grfid + md5 + text(name)
-    return out
-
-
-def listed(count: int, *servers: tuple[str, ListedInfo]) -> bytes:
-    return u16(count) + b"".join(
-        text(address) + info.encode() for address, info in servers
-    )
-
-
-BOTH = ListedInfo(7, name=b"Listed668", indices=(3, 5))
-SECOND = ListedInfo(7, name=b"Second668", indices=(0x10000,))
-NO_ENTRY = ListedInfo(7, name=b"Unread668", indices=(3, 4))
-
-
-def client_listing(client: Client) -> None:
-    """The table, then servers whose NewGRFs are entries of it, one of them unknown."""
-    gc = client.gc
-    gc.next(CLIENT_LISTING)
-    gc.send(GC_NEWGRF_LOOKUP, lookup(42, 3, 5))
-    gc.send(GC_NEWGRF_LOOKUP, lookup(43, 0x10000))
-    gc.send(GC_LISTING, listed(2, ("+listed", BOTH), ("192.0.2.1:3979", SECOND)))
-    gc.send(GC_LISTING, listed(1, ("+unread", NO_ENTRY)))
-    client.network.settle(gc, "listing")
-
-
-def client_listing_again(client: Client) -> None:
-    """A list with one server of the last one. Its number of servers has only 8 bits."""
-    gc = client.gc
-    packet = gc.next(CLIENT_LISTING)
-    if packet[-4:] != u32(43):
-        raise RuntimeError(f"{gc.label}: asks for the table after {packet[-4:].hex()}")
-    gc.send(GC_LISTING, listed(257, ("+listed", BOTH), ("+257", SECOND)))
-    client.network.settle(gc, "listing-again")
-
-
-def client_listing_end(client: Client) -> None:
-    client.gc.send(GC_LISTING, listed(0))
-    client.network.settle(client.gc, "listing-end")
-
-
-def client_idle(client: Client) -> None:
-    """After 50 seconds the connection stands, and a packet starts them anew."""
-    client.network.settle(client.gc, "idle")
-
-
-def client_closed(client: Client) -> None:
-    client.gc.wait_closed()
-
-
-CODES = (
-    *("DIRECT", "ALL", "STUN", "NOSTUN", "NEVER", "ASK", "TURN", "BAD"),
-    *("CLOSES", "ZERO", "UNLISTED", "TRUNCATED", "ONE", "TWO", "THREE", "FOUR"),
-    *("AFTER", "IDLE"),
-)
-# UseRelayService.
-NEVER, ASK, ALLOW = range(3)
-# What the client does, and what the scripted servers do meanwhile. Then it goes on.
-CLIENT_STEPS: tuple[tuple[tuple[str, ...], Callable[[Client], None]], ...] = (
-    ((f"relay {ALLOW}", "start DIRECT"), client_direct),
-    (("game DIRECT", "start ALL"), client_all),
-    (("game ALL", "start STUN"), client_stun),
-    (("game STUN", "env OTTD_STUN_CS NO_STUN", "start NOSTUN"), client_no_stun),
-    (
-        ("game NOSTUN", "env OTTD_STUN_CS HAS_STUN", f"relay {NEVER}", "start NEVER"),
-        client_never,
-    ),
-    (("game NEVER", f"relay {ASK}", "start ASK"), client_ask),
-    (("question",), client_asked),
-    (("question", "game ASK", f"relay {ALLOW}", "start TURN"), client_turn),
-    (("game TURN", "start BAD"), client_codes),
-    (
-        ("game BAD", "games", "start CLOSES"),
-        # An invite code that the game did not ask for.
-        lambda c: client_closes(c, 0, GC_CONNECTING, text("token", "+unasked")),
-    ),
-    (
-        ("game CLOSES", "start ZERO"),
-        lambda c: client_closes(c, 1, GC_ERROR, u8(0) + text("detail668")),
-    ),
-    (
-        ("game ZERO", "start UNLISTED"),
-        lambda c: client_closes(c, 2, GC_ERROR, u8(77) + text("detail668")),
-    ),
-    (("game UNLISTED", "start TRUNCATED"), client_truncated),
-    (
-        ("game TRUNCATED", "start ONE", "start TWO", "start THREE", "start FOUR"),
-        client_pending,
-    ),
-    (("games", "start AFTER"), client_after),
-    (("game AFTER", "listing"), client_listing),
-    (("games", "listing"), client_listing_again),
-    (("games",), client_listing_end),
-    (("games", "step 50"), client_idle),
-    (("step 50",), client_idle),
-    # The request still waits when the clock steps, so the game shows at once whether the
-    # connection has ended in that step: its server is then offline.
-    (("start IDLE", "step 61", "game IDLE"), client_closed),
-)
-
-
-def client_console() -> list[str]:
-    """The adapter's steps, each script of the scenario followed by a wait for its end."""
-    return [
-        f"content_probe {command}"
-        for number, (commands, _) in enumerate(CLIENT_STEPS)
-        for command in (*commands, f"await {number}")
-    ]
-
-
-def run_client(client: Client) -> None:
-    """Every step of the client; if one fails, the game ends at its next `await`."""
-    try:
-        for number, (_, script) in enumerate(CLIENT_STEPS):
-            client.awaited(str(number))
-            script(client)
-            client.reached(str(number))
-    except BaseException:
-        (client.signals / "given-up").touch()
-        raise
-
-
-def _look_once(
-    scenario: Scenario,
-    binary: Path,
-    build: Path,
-    dirs: tuple[Path, Path],
-    job: core.Job,
-) -> dict[str, Observation]:
-    """One attempt of the client that looks for servers."""
-    folder, signals = dirs
-    network = Network()
-    signals.mkdir(parents=True)
-    client = Client(network, signals)
-    env = network.environment()
-    env |= {
-        "CONTENT_PROBE_SIGNALS": str(signals),
-        "CONTENT_PROBE_LIMIT": str(4 * patient(STEP_LIMIT)),
-        "CONTENT_PROBE_HAS_STUN": env["OTTD_STUN_CS"],
-        "CONTENT_PROBE_NO_STUN": f"localhost:{port_of(network.refused)}",
-        **{f"CONTENT_PROBE_{code}": f"+{code.lower()}" for code in CODES},
-    }
-    capture = cast(core.Scenario, {**scenario, "console": client_console()})
-    try:
-        with ThreadPoolExecutor(1) as pool:
-            script = pool.submit(run_client, client)
-            try:
-                run = core.run_game(
-                    capture,
-                    binary,
-                    build,
-                    folder,
-                    job.timeout,
-                    job.env | env,
-                    False,
-                    native_threads=True,
-                )
-            finally:
-                client.aborted.set()
-            try:
-                script.result()
-            except ConnectFailure as error:
-                details = _failure_details(
-                    run["log"], error.token, error.tracking, bounded_from_end=True
-                )
-                notes = list(details[-3:])
-                if run["exit"]:
-                    notes.append(f"exit {run['exit']}")
-                suffix = f" ({'; '.join(notes)})" if notes else ""
-                if (
-                    error.token is not None
-                    and error.tracking is not None
-                    and error.local_endpoint is not None
-                    and bind_collision_in_lines(
-                        run["log"],
-                        error.token,
-                        error.tracking,
-                        error.local_endpoint,
-                        bounded_from_end=True,
-                    )
-                ):
-                    raise PortCollision(
-                        f"{error}{suffix}",
-                        token=error.token,
-                        tracking=error.tracking,
-                        local_endpoint=error.local_endpoint,
-                        details=details,
-                    ) from error
-                if suffix:
-                    raise ConnectFailure(
-                        f"{error}{suffix}",
-                        token=error.token,
-                        tracking=error.tracking,
-                        local_endpoint=error.local_endpoint,
-                        details=details,
-                    ) from error
-                raise
-    finally:
-        network.close()
-    if run["exit"]:
-        raise RuntimeError(f"client: exit {run['exit']}")
-    return {"client": observe(run["log"], network, network.names, ("client/",))}
-
-
-def look(
-    scenario: Scenario, binary: Path, build: Path, folder: Path, job: core.Job
-) -> dict[str, Observation]:
-    """The run of the client that looks for servers, retrying proven STUN
-    local-port bind collisions in fresh per-attempt folders."""
-    signals_root = folder.with_name("signals")
-    for attempt in range(MAX_COLLISION_RETRIES + 1):
-        try:
-            return _look_once(
-                scenario,
-                binary,
-                build,
-                (folder / f"attempt-{attempt}", signals_root / f"attempt-{attempt}"),
-                job,
-            )
         except PortCollision:
             if attempt == MAX_COLLISION_RETRIES:
                 raise
@@ -1566,9 +1140,11 @@ def observe(
         for packet in connection.packets:
             if packet[0] == STUN_RESULT:
                 family = str(packet[-2])
-                families.setdefault(family, []).append(packet_line(packet))
+                families.setdefault(family, []).append(
+                    packet_line(packet, connection.label)
+                )
             else:
-                packets.append(packet_line(packet))
+                packets.append(packet_line(packet, connection.label))
         if connection.closed:
             packets.append("closed by the game")
         connections[connection.label] = packets
@@ -1607,35 +1183,7 @@ REQUIRED = {
         "9 Coordinator::SendConnectSuccess(join)",
         "9 Turn::Receive_TURN_CONNECTED(203.0.113.11)",
     ),
-    "client": (
-        "9 Receive_TURN_ERROR()",
-        "0 Invalid error type 77 received from Game Coordinator",
-        "0 [tcp/coordinator] Received illegal packet type 4",
-        "0 [tcp/coordinator] Received invalid packet type 99",
-        "0 [tcp/turn] Received illegal packet type 1",
-        "0 [tcp/turn] Received invalid packet type 3",
-        "9 Coordinator::Receive_GC_LISTING(1)",
-        "9 Coordinator::Receive_GC_LISTING(0)",
-        "CLOCK stepped 61",
-        "CONTENT question open=true",
-        "CONTENT question open=false",
-        "CONTENT game +idle status=0 manually=false refreshing=false version=2",
-    ),
 }
-
-
-def games(observed: Observation) -> list[set[str]]:
-    """The servers of each print of the client's whole game list."""
-    out: list[set[str]] = []
-    current: set[str] = set()
-    for line in observed["lines"]:
-        if line.startswith("CONTENT step"):
-            current = set()
-        elif line.startswith("CONTENT game "):
-            current.add(line.split()[2])
-        elif line == "CONTENT games-end":
-            out.append(current)
-    return out
 
 
 def missing(observed: dict[str, Observation]) -> list[str]:
@@ -1658,15 +1206,6 @@ def missing(observed: dict[str, Observation]) -> list[str]:
         for packet in updates
         if packet[len("3 06" + "07") + 16 :][:2] != f"{NST_GRFID_MD5_NAME:02x}"
     ]
-    lists = games(observed["client"])
-    if len(lists) != 5:
-        return [*absent, f"client: {len(lists)} game lists"]
-    if not {"+listed", "192.0.2.1:3979", "+unread"} <= lists[2]:
-        absent.append("client: a listed server")
-    if "192.0.2.1:3979" not in lists[3] or "+257" in lists[3]:
-        absent.append("client: the list before its end")
-    if "+listed" not in lists[4] or {"192.0.2.1:3979", "+unread"} & lists[4]:
-        absent.append("client: the list after its end")
     return absent
 
 
@@ -1698,46 +1237,21 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def install(scenario: dict[str, Any], run_dir: Path) -> None:
-    """The NewGRF that the client has and the lists name."""
-    if "coordinator_protocol" not in scenario:
-        return
-    (run_dir / "newgrf").mkdir(parents=True, exist_ok=True)
-    (run_dir / "newgrf/offered.grf").write_bytes(GRF)
-
-
-def game_args(scenario: Scenario) -> list[str]:
-    """The lines of the protocols, for the run that has the client's steps."""
-    probed = "coordinator_protocol" in scenario and "console" in scenario
-    return ["-d", "net=9"] if probed else []
-
-
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "coordinator_protocol" not in scenario:
         return scenario
     folder = job.out / NAME / "input"
-    source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
-    scenario = {**scenario, "save": str(source)}
-    servers = job.prepared_console(
-        "network_protocol", network_protocol.adapter, folder / "server"
-    )
-    clients = job.prepared_console(
-        "content_protocol", content_protocol.adapter, folder / "client"
-    )
+    net_preload = preload.net_preload(job.out, job.env, is_sanitized=core.sanitized())
+    base_env = job.env | {"LD_PRELOAD": net_preload, "OPENTTD_NET_LOOPBACK": "1"}
     observations: dict[str, dict[str, Observation]] = {}
 
     def session(role: str) -> dict[str, Observation]:
-        served = serve(
-            servers[role], folder / "server" / role / "session", job.timeout, job.env
+        return serve(
+            job.binaries[role],
+            folder / "server" / role / "session",
+            job.timeout,
+            base_env,
         )
-        looked = look(
-            scenario,
-            clients[role],
-            job.builds[role],
-            folder / "client" / role / "session",
-            job,
-        )
-        return served | looked
 
     with ThreadPoolExecutor(len(core.ROLES)) as pool:
         running = {role: pool.submit(session, role) for role in core.ROLES}

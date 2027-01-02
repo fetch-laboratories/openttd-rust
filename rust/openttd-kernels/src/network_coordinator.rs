@@ -1525,31 +1525,5 @@ pub(crate) fn shutdown() {
     drop(unsafe { socket().replace(ended) });
 }
 
-/// `_network_coordinator_client.GetListing()` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_coordinator_get_listing() {
-    get_listing();
-}
-
 #[cfg(test)]
-mod tests {
-    use super::{is_idle, is_throttled, is_update_due};
-
-    /// At the moment itself the pause between two attempts has ended, and neither the next update
-    /// nor the end of an idle connection is due. No scenario's clock stands still on a moment.
-    #[test]
-    fn a_moment_ends_a_pause_and_nothing_else_is_due_at_it() {
-        const NOW: i64 = 1_000_000_000_000;
-        const BACKOFF: i64 = 32_000_000_000;
-        const IDLE: i64 = 60_000_000_000;
-        assert!(is_throttled(NOW + BACKOFF - 1, NOW, 32));
-        assert!(!is_throttled(NOW + BACKOFF, NOW, 32));
-
-        assert!(!is_update_due(NOW, NOW));
-        assert!(is_update_due(NOW + 1, NOW));
-
-        assert!(!is_idle(NOW + IDLE, NOW));
-        assert!(is_idle(NOW + IDLE + 1, NOW));
-    }
-}
+mod tests;

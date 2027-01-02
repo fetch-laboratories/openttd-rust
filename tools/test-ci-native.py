@@ -219,6 +219,10 @@ class FrozenRuntimeTests(unittest.TestCase):
                 builds[role] = output / build.name
             (bundle / "gui-input").mkdir()
             (bundle / "gui-input/libopenttd_gui_input.so").write_bytes(b"prebuilt-gui")
+            (bundle / "net-preload").mkdir()
+            (bundle / "net-preload/libopenttd_net_preload.so").write_bytes(
+                b"prebuilt-net"
+            )
             # `self` is an attribute run_simulation reads; it cannot be a keyword.
             values = {
                 "frozen_runtimes": bundle,
@@ -248,6 +252,10 @@ class FrozenRuntimeTests(unittest.TestCase):
                 self.assertEqual(
                     (output / "gui-input/libopenttd_gui_input.so").read_bytes(),
                     b"prebuilt-gui",
+                )
+                self.assertEqual(
+                    (output / "net-preload/libopenttd_net_preload.so").read_bytes(),
+                    b"prebuilt-net",
                 )
                 binaries = {
                     role: build / ("openttd" if role == "reference" else "openttd-rust")

@@ -144,7 +144,7 @@ pub const COMPAT_MTU: usize = 1460;
 pub const TCP_MTU: usize = 32767;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
         network_content_mirror_uri_string, network_content_server_connection_string,
         network_coordinator_connection_string, network_stun_connection_string,
@@ -154,7 +154,7 @@ mod tests {
     /// Set a variable of this process, or remove it.
     #[cfg(unix)]
     #[expect(unsafe_code, reason = "changes this test process's environment")]
-    fn set(variable: &str, value: Option<&str>) {
+    pub(crate) fn set(variable: &str, value: Option<&str>) {
         // SAFETY: The test's process runs no other thread that reads the environment.
         unsafe {
             match value {
@@ -168,7 +168,7 @@ mod tests {
     /// environment `getenv` reads. An empty value removes it as well.
     #[cfg(windows)]
     #[expect(unsafe_code, reason = "changes this test process's environment")]
-    fn set(variable: &str, value: Option<&str>) {
+    pub(crate) fn set(variable: &str, value: Option<&str>) {
         use std::ffi::{CString, c_char, c_int};
         unsafe extern "C" {
             fn _putenv_s(variable: *const c_char, value: *const c_char) -> c_int;

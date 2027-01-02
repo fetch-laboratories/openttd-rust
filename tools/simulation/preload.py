@@ -6,7 +6,20 @@ from pathlib import Path
 
 from .core import ROOT
 
+NET_PRELOAD_SOURCE = ROOT / "rust/openttd-net-preload/src/lib.rs"
 _BUILDING = threading.Lock()
+
+
+def net_preload(out: Path, env: dict[str, str], *, is_sanitized: bool) -> str:
+    """Build or reuse `libopenttd_net_preload.so` and return its `LD_PRELOAD` value."""
+    libraries = [
+        str(
+            library(NET_PRELOAD_SOURCE, "openttd_net_preload", out / "net-preload", env)
+        )
+    ]
+    if is_sanitized:
+        libraries.insert(0, address_sanitizer(env))
+    return ":".join(libraries)
 
 
 def library(source: Path, crate: str, folder: Path, env: dict[str, str]) -> Path:
