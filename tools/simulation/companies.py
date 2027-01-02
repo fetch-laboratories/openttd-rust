@@ -259,14 +259,7 @@ def _prepare_bankrupt(
     folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
-    packed = source.read_bytes()
-    raw = folder / "busy.sav"
-    raw.write_bytes(
-        packed
-        if packed[:4] == b"OTTN"
-        else b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-    )
-    date = rows(raw, "DATE")[0]
+    date = rows(source, "DATE")[0]
     next_date = date["date"] + 4
     next_econ = date["economy_date"] + 4
     changes: dict[str, dict[int, dict[str, Any]]] = {
@@ -280,7 +273,8 @@ def _prepare_bankrupt(
             }
         },
         "LGRJ": {
-            i: {"join_date": v["join_date"] + 365} for i, v in rows(raw, "LGRJ").items()
+            i: {"join_date": v["join_date"] + 365}
+            for i, v in rows(source, "LGRJ").items()
         },
         "PATS": {0: {"difficulty.max_no_competitors": 0}},
         "PLYR": {
@@ -297,7 +291,7 @@ def _prepare_bankrupt(
         },
     }
     target = folder / "bankrupt-rail-input.sav"
-    record = patch(raw, target, changes)
+    record = patch(source, target, changes)
     cleared = set_ai_slots(target.read_bytes(), {i: EMPTY_AI for i in range(4)})
     target.write_bytes(cleared)
     record["sha256"] = hashlib.sha256(cleared).hexdigest()

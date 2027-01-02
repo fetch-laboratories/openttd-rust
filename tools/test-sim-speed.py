@@ -2168,8 +2168,8 @@ class PassCountTests(unittest.TestCase):
         self.assertEqual(result["plain_speed"]["samples"], [])
 
     def test_a_relinked_scenario_executable_is_counted(self) -> None:
-        """A command scenario runs its adapter's console binary, which no
-        instruction build records (rail-service-switch)."""
+        """An injected relinked executable (for a command scenario whose adapter
+        binary no instruction build records) is still counted."""
         relinked: dict[str, Path] = {
             role: self.out / "adapter" / role for role in simulate.ROLES
         }

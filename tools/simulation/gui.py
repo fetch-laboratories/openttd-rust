@@ -1414,6 +1414,13 @@ def played_by(
     return change
 
 
+def _low_cash_road_toolbar_save(save: Path) -> Path:
+    """Give Company 0 enough cash for gui-road-toolbar's builds plus 500 for partial drag removal."""
+    target = save.with_name("road-toolbar-low-cash.sav")
+    core.patch(save, target, {"PLYR": {0: {"money": 72_368}}})
+    return target
+
+
 def _takeover_rail_save(save: Path) -> Path:
     """`world-busy-grown.sav` paused with human Companies 0 and 3 (AI slots cleared), raised
     vehicle caps, and AI Companies 1 and 2 ready for hostile takeover into Company 0."""
@@ -5640,8 +5647,14 @@ giant_screenshot = SHIFT+X
                 click("", 296, 87),
                 click("", 432, 87),
                 drag("", tile_at(2, 2), tile_at(2, 4)),
-                click("", 432, 87),
             ),
+            with_ctrl(
+                click(
+                    "signal window: Ctrl-convert path signal variant",
+                    *tile_at(4, 0),
+                )
+            ),
+            click("signal window: end convert", 432, 87),
             click("signal window: the least distance", 427, 118),
             together(
                 "signal window: the largest distance", *(click("", 436, 118, 1),) * 19
@@ -5670,9 +5683,41 @@ giant_screenshot = SHIFT+X
                 pause("", 540),
             ),
             click("main view: a light signal", *tile_at(2, 2)),
+            click("main toolbar: pause before minimised-gap bridge", 10, 11),
+            key("rail toolbar: choose autorail for bridge line", "5"),
+            drag(
+                "autorail: west approach before bridge",
+                tile_at(-1, -2),
+                tile_at(1, -2),
+            ),
+            drag(
+                "autorail: east approach after bridge",
+                tile_at(5, -2),
+                tile_at(7, -2),
+            ),
+            key("rail toolbar: choose rail bridge", "b"),
+            drag(
+                "main view: rail bridge spanning nominal signal tile",
+                tile_at(2, -2),
+                tile_at(4, -2),
+            ),
+            click("bridges: choose the first rail bridge", 210, 280),
+            by_console(
+                "minimise signal gaps",
+                "setting gui.drag_signals_fixed_distance false",
+            ),
+            by_console("signal density 3", "setting gui.drag_signals_density 3"),
+            click("rail toolbar: choose signals for minimised-gap autofill", 516, 49),
+            with_ctrl(
+                drag(
+                    "main view: autofill signals across bridge with minimised gaps",
+                    tile_at(-1, -2),
+                    tile_at(0, -2),
+                )
+            ),
         ),
         (
-            *("CmdBuildSingleSignal", "CmdBuildSignalTrack"),
+            *("CmdBuildSingleSignal", "CmdBuildSignalTrack", "CmdBuildBridge"),
             *("CmdRemoveSingleSignal", "CmdRemoveSignalTrack"),
         ),
         save=LATER_SAVE,
@@ -5687,6 +5732,7 @@ giant_screenshot = SHIFT+X
             }
         },
         files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_rail_signals(path),
     ),
     # Each tool of the road toolbar, by its button or its key, and each way to remove. The toolbar is
     # linked to the one for landscaping.
@@ -5772,6 +5818,24 @@ giant_screenshot = SHIFT+X
                 click("", 124, 50),
                 click("", 272, 49),
             ),
+            at_tile(
+                click(
+                    "road toolbar: choose road along X for low-cash removal", 184, 49
+                ),
+                77,
+                36,
+            ),
+            key("road toolbar: choose remove for low-cash drag", "r"),
+            drag(
+                "road along X: low-cash partial drag removal",
+                tile_at(0, 0),
+                tile_at(5, 0),
+            ),
+            drag(
+                "road along X: unaffordable first-tile drag removal",
+                tile_at(3, 0),
+                tile_at(5, 0),
+            ),
         ),
         (
             *("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdBuildRoad", "CmdClearArea"),
@@ -5782,11 +5846,13 @@ giant_screenshot = SHIFT+X
         save=LATER_SAVE,
         additions=Additions(),
         changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        changed_by=_low_cash_road_toolbar_save,
         settings={"gui": {"link_terraform_toolbar": "true"}},
         files={
             **CLEAR_CONSOLE,
             "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
         },
+        check_save=lambda path: _check_road_toolbar(path),
     ),
     # Tools that end once they have built, and take their pickers with them, but stay when they fail:
     # the depot, the stop, the bridge, which is connected to the roads before its ends, and the tunnel.
@@ -14000,13 +14066,61 @@ industry_list = CTRL+SHIFT+J
             click("buy company: click Yes to buy company 1", 225, 365),
             key("company 0: open company view", "f9"),
             click("company 0: open infrastructure details", 368, 132),
+            at_tile(
+                choose(
+                    "road menu: open road toolbar at town bridge (195, 16)",
+                    (MENUS["roads"], 11),
+                    33,
+                ),
+                195,
+                16,
+            ),
+            key("road toolbar: choose road bridge", "b"),
+            drag(
+                "main view: attempt slower bridge over town road bridge",
+                tile_at(-1, 0),
+                tile_at(1, 0),
+            ),
+            click("bridges: choose wooden bridge (slower than town bridge)", 430, 304),
+            click("error message: close town bridge downgrade refusal", 219, 430),
+            key("close road toolbar", "delete"),
+            at_tile(
+                key("open landscaping toolbar at west edge (2, 120)", "l"),
+                2,
+                120,
+            ),
+            key("landscaping: choose raise land", "w"),
+            click("main view: raise corner (2, 120)", 320, 224),
+            click("main view: raise corner (2, 121)", 352, 240),
+            click("main view: raise corner (3, 120)", 288, 240),
+            click("main view: raise corner (3, 121)", 320, 256),
+            key("close landscaping toolbar", "delete"),
+            choose(
+                "waterways menu: open waterways toolbar for edge lock check",
+                (MENUS["waterways"], 11),
+                28,
+            ),
+            key("waterways toolbar: choose lock for map-edge refusal", "2"),
+            click(
+                "main view: attempt lock with lower end on map edge (0, 120)",
+                *tile_at(-1, 0),
+            ),
+            click("error message: close edge lock refusal", 219, 430),
+            key("close waterways toolbar", "delete"),
             together(
                 "unpause ~10 rounds for CheckCaches then pause",
                 key("", "f1", wait=15),
                 key("", "f1", wait=5),
             ),
         ),
-        ("CmdBuildObjectArea", "CmdBuyCompany", "CmdPause"),
+        (
+            "CmdBuildObjectArea",
+            "CmdBuyCompany",
+            "CmdBuildBridge",
+            "CmdLevelLand",
+            "CmdBuildLock",
+            "CmdPause",
+        ),
         settings={"news_display": {"company_info": "off"}},
         save=WATER_STRUCTURES_SAVE,
         changes={
@@ -17599,6 +17713,97 @@ def _check_takeover_water(save: Path) -> list[str]:
     )
     if got0 != (0, 0, 0) or got1 != (16, 0, 255):
         problems.append(f"INDY roles expected (0,0,0)/(16,0,255), got {got0}/{got1}")
+    problems.extend(_check_takeover_water_guards(chunks))
+    return problems
+
+
+def _check_takeover_water_guards(chunks: dict[str, Any]) -> list[str]:
+    """Verify town road bridge downgrade refusal and freeform_edges=0 lock edge refusal."""
+    mapt, mapo, mape, maph = (
+        chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAPE", "MAPH")
+    )
+    problems: list[str] = []
+    for x in (194, 196):
+        tile = 16 * 256 + x
+        got = (mapt[tile] >> 4, mapo[tile] & 0x1F, (mape[tile] >> 2) & 0x0F)
+        if got != (9, 15, 9):
+            problems.append(
+                f"town road bridge ({x}, 16) expected (9, 15, 9), got {got}"
+            )
+    edge_slope = 120 * 256 + 1
+    if any(maph[y * 256 + x] != 1 for x in (2, 3) for y in (120, 121)):
+        problems.append("west edge plateau corners (2..3, 120..121) expected height 1")
+    if mapt[edge_slope] >> 4 == 6:
+        problems.append(
+            "map-edge shore (1, 120) became MP_WATER instead of refusing lock"
+        )
+    return problems
+
+
+def _check_rail_signals(save: Path) -> list[str]:
+    """Verify Ctrl-convert toggles variant while preserving PBS type and red state, and
+    minimise_gaps places the fallback signal right before the rail bridge."""
+    chunks = savegame.read_save(save)
+    mx = savegame.rows(chunks, "MAPS")[0]["dim_x"]
+    mapt, map2, m3lo, m3hi, map5 = (
+        chunks[name]["raw"] for name in ("MAPT", "MAP2", "M3LO", "M3HI", "MAP5")
+    )
+    problems: list[str] = []
+    ctrl_tile = 36 * mx + 81
+    m2 = int.from_bytes(map2[2 * ctrl_tile : 2 * ctrl_tile + 2], "big")
+    sig_type, sig_var = m2 & 0x7, (m2 >> 3) & 1
+    present, states = m3lo[ctrl_tile] >> 4, m3hi[ctrl_tile] >> 4
+    if (
+        (mapt[ctrl_tile] >> 4, map5[ctrl_tile] >> 6, sig_type, sig_var)
+        != (
+            1,
+            1,
+            4,
+            0,
+        )
+        or present == 0
+        or (states & present) != 0
+    ):
+        problems.append(
+            f"Ctrl-converted signal (81, 36) expected MP_RAILWAY/Signals/PBS/electric/red, "
+            f"got tt={mapt[ctrl_tile] >> 4} rtt={map5[ctrl_tile] >> 6} type={sig_type} "
+            f"var={sig_var} present={present:#x} states={states:#x}"
+        )
+    fallback = 34 * mx + 78
+    bridge = 34 * mx + 79
+    if (mapt[bridge] >> 4) != 9:
+        problems.append(
+            f"rail bridge (79, 34) expected MP_TUNNELBRIDGE (9), got {mapt[bridge] >> 4}"
+        )
+    if (mapt[fallback] >> 4, map5[fallback] >> 6) != (1, 1):
+        problems.append(
+            f"minimise-gaps fallback signal (78, 34) expected MP_RAILWAY/Signals (1, 1), "
+            f"got ({mapt[fallback] >> 4}, {map5[fallback] >> 6})"
+        )
+    return problems
+
+
+def _check_road_toolbar(save: Path) -> list[str]:
+    """Verify low-cash CmdRemoveLongRoad clears the affordable prefix and leaves the suffix."""
+    chunks = savegame.read_save(save)
+    mx = savegame.rows(chunks, "MAPS")[0]["dim_x"]
+    mapt = chunks["MAPT"]["raw"]
+    money = savegame.rows(chunks, "PLYR")[0]["money"]
+    problems: list[str] = []
+    cleared = 36 * mx + 78
+    last = 36 * mx + 82
+    if (mapt[cleared] >> 4) != 0:
+        problems.append(
+            f"affordable road prefix (78, 36) expected MP_CLEAR (0), got {mapt[cleared] >> 4}"
+        )
+    if (mapt[last] >> 4) != 2:
+        problems.append(
+            f"unaffordable road suffix (82, 36) expected MP_ROAD (2), got {mapt[last] >> 4}"
+        )
+    if not (0 <= money < 147):
+        problems.append(
+            f"company 0 low-cash remainder expected in [0, 147), got {money}"
+        )
     return problems
 
 
