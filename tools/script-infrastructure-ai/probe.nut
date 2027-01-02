@@ -430,6 +430,9 @@ function ProbeWater(who, b) {
 	Command(who, "bridge-skew", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b, b + 3 + 3 * sx); });
 	Command(who, "bridge-vehicle", function() : (b, sx) { return ApiBridge.BuildBridge(3, 0, b + sx, b + 5 * sx); });
 	Command(who, "bridge-type", function() : (b, sx) { return ApiBridge.BuildBridge(1, 13, b + 1, b + 1 + 5 * sx); });
+	foreach (bt in [255, 256, 0xFFFFFFFF]) {
+		Command(who, "bridge-invalid-" + bt, function() : (b, sx, bt) { return ApiBridge.BuildBridge(1, bt, b + 1 + sx, b + 1 + 6 * sx); });
+	}
 	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1 + sx, b + 1 + 6 * sx); });
 	Command(who, "bridge-rail", function() : (b, sx) { return ApiBridge.BuildBridge(0, 0, b + 3 + 5 * sx, b + 3); });
 	Command(who, "bridge-water", function() : (b, sx) { return ApiBridge.BuildBridge(2, 0, b + 5, b + 5 + 5 * sx); });

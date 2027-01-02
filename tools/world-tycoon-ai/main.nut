@@ -37,6 +37,7 @@ class WorldTycoon extends AIController {
 	turn = 0;        ///< The turn to play next, or the one being played.
 	playing = false; ///< Whether that turn has begun.
 	freighted = false;
+	tram_dead_end = false;
 
 	function Work(name, body) {
 		try {
@@ -91,6 +92,10 @@ class WorldTycoon extends AIController {
 			if (this.turn >= fast_turns && !this.freighted && AIController.GetSetting("freight") >= 0) {
 				this.freighted = true;
 				this.Work("freight", function() { this.Freight(AIController.GetSetting("freight")); });
+			}
+			if (this.turn >= fast_turns && !this.tram_dead_end && AIController.GetSetting("landscape")) {
+				this.tram_dead_end = true;
+				this.Work("tram-dead-end", this.TramDeadEnd);
 			}
 			this.playing = false;
 			this.turn++;
@@ -585,6 +590,30 @@ class WorldTycoon extends AIController {
 		this.Must("start", AIVehicle.StartStopVehicle(bus));
 	}
 
+	/* Full-tile tram dead end on flat yard row 5: clear land ahead lets `CanBuildTramTrackOnTile`
+	 * succeed so the tram stalls at the end, then a canal ahead refuses it under `NoWater` so the
+	 * tram turns short on its own tile. */
+	function TramDeadEnd() {
+		AIRoad.SetCurrentRoadType(this.tram_route.type);
+		local depot = this.InYard(1, 5), front = this.InYard(2, 5), back = this.InYard(3, 5);
+		local end = this.InYard(4, 5), next = this.InYard(5, 5);
+		this.Must("depot", AIRoad.BuildRoadDepot(depot, front));
+		if (!AIRoad.AreRoadTilesConnected(depot, front)) this.Must("depot road", AIRoad.BuildRoad(depot, front));
+		this.Must("track", AIRoad.BuildRoadFull(front, end));
+		local tram = AIVehicle.BuildVehicleWithRefit(depot, this.BusEngine(this.tram_route.type), this.passengers);
+		this.Must("tram", AIVehicle.IsValidVehicle(tram));
+		this.Must("start", AIVehicle.StartStopVehicle(tram));
+		for (local step = 0; step < 200 && !(AIVehicle.GetLocation(tram) == end && AIVehicle.GetCurrentSpeed(tram) == 0); step++) this.Sleep(2);
+		this.Must("wait", AIVehicle.GetLocation(tram) == end && AIVehicle.GetCurrentSpeed(tram) == 0);
+		this.Must("canal", AIMarine.BuildCanal(next));
+		for (local step = 0; step < 200 && AIVehicle.GetLocation(tram) != back; step++) this.Sleep(2);
+		this.Must("turn", AIVehicle.GetLocation(tram) == back);
+		if (!AIVehicle.IsStoppedInDepot(tram) && !this.HeadsForDepot(tram, true)) this.Must("to depot", AIVehicle.SendVehicleToDepot(tram));
+		for (local step = 0; step < 200 && !AIVehicle.IsStoppedInDepot(tram); step++) this.Sleep(2);
+		this.Must("in depot", AIVehicle.IsStoppedInDepot(tram));
+		this.Must("sell", AIVehicle.SellVehicle(tram));
+	}
+
 	/* Whether a vehicle is on its way to stop in a depot, or to be serviced there. The same command
 	 * a second time would call it off. */
 	function HeadsForDepot(v, stop) {
@@ -940,7 +969,7 @@ class WorldTycoon extends AIController {
 			road = this.road, road_depots = this.road_depots, road_route = this.road_route, tram_route = this.tram_route,
 			depoted = this.depoted, restarted = this.restarted, converted = this.converted, has_jppo = this.has_jppo, start_year = this.start_year,
 			airports = this.airports, passengers = this.passengers, mail = this.mail, special = this.special,
-			yard = this.yard, ship = this.ship, types = this.types, step = this.step, turn = this.turn, playing = this.playing, freighted = this.freighted };
+			yard = this.yard, ship = this.ship, types = this.types, step = this.step, turn = this.turn, playing = this.playing, freighted = this.freighted, tram_dead_end = this.tram_dead_end };
 	}
 
 	function Load(version, data) {

@@ -91,6 +91,8 @@ LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
 COMPANIES_SAVE = ROOT / "migration/saves/road-crossing.sav"
 # Four companies with 270 stations, whose passengers and mail are distributed over many of them.
 BUSY_SAVE = ROOT / "migration/saves/world-busy-grown.sav"
+# Two companies (human 0 and AI 1 with locks, aqueduct, ship depots, canals, rail, airport, docks).
+WATER_STRUCTURES_SAVE = ROOT / "migration/saves/water-structures.sav"
 TITLE_GAME = ROOT / "media/baseset/opntitle.dat"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
@@ -1410,6 +1412,82 @@ def played_by(
         return target
 
     return change
+
+
+def _takeover_rail_save(save: Path) -> Path:
+    """`world-busy-grown.sav` paused with human Companies 0 and 3 (AI slots cleared), raised
+    vehicle caps, and AI Companies 1 and 2 ready for hostile takeover into Company 0."""
+    target = save.with_name("takeover-rail.sav")
+    changes: dict[str, dict[int, dict[str, Any]]] = {
+        "DATE": {0: {"pause_mode": 1}},
+        "PATS": {
+            0: {
+                **PAUSED_WORK,
+                "difficulty.max_no_competitors": 0,
+                "economy.infrastructure_maintenance": 1,
+                "vehicle.max_trains": 5000,
+                "vehicle.max_roadveh": 5000,
+                "vehicle.max_aircraft": 5000,
+                "vehicle.max_ships": 5000,
+            }
+        },
+        "PLYR": {
+            0: {"is_ai": 0, "money": 500_000_000},
+            3: {"is_ai": 0},
+        },
+    }
+    core.patch(save, target, changes)
+    data = core.set_ai_slots(
+        target.read_bytes(), {0: savegame.EMPTY_AI, 3: savegame.EMPTY_AI}
+    )
+    target.write_bytes(data)
+    return target
+
+
+def _bankrupt_water_save(save: Path) -> Path:
+    """`water-structures.sav` paused 4 ticks before 1955-06-01 with human Companies 0 and 1,
+    Company 1 insolvent at month 9 but holding 50,000 cash to build a road waypoint and bought land."""
+    target = save.with_name("bankrupt-water.sav")
+    date = core.rows(save, "DATE")[0]
+    changes: dict[str, dict[int, dict[str, Any]]] = {
+        "DATE": {
+            0: {
+                "date": date["date"] + 6,
+                "economy_date": date["economy_date"] + 6,
+                "date_fract": 70,
+                "economy_date_fract": 70,
+                "days_since_last_month": 30,
+                "pause_mode": 1,
+            }
+        },
+        "VIEW": {0: {"zoom": 2}},
+        "LGRJ": {
+            i: {"join_date": v["join_date"] + 365}
+            for i, v in core.rows(save, "LGRJ").items()
+        },
+        "PATS": {
+            0: {
+                **PAUSED_WORK,
+                "difficulty.max_no_competitors": 0,
+                "economy.infrastructure_maintenance": 1,
+            }
+        },
+        "PLYR": {
+            1: {
+                "money": 50_000,
+                "current_loan": 5_000_000,
+                "max_loan": 300_000,
+                "months_of_bankruptcy": 9,
+                "is_ai": 0,
+            }
+        },
+        "INDY": {
+            0: {"founder": 1, "exclusive_supplier": 1, "exclusive_consumer": 1},
+            1: {"exclusive_supplier": 1},
+        },
+    }
+    core.patch(save, target, changes, ai="human")
+    return target
 
 
 def replacing(
@@ -6083,9 +6161,28 @@ giant_screenshot = SHIFT+X
                 key("", "8"),
                 key("", "b"),
             ),
+            # Build a height-2 road bridge over the lower end (52, 106) of slope (53, 106),
+            # reopen waterways (opening roads closes waterways), and attempt a lock on (53, 106)
+            # to verify the "Bridge is 150 m too low for lock" error from middle-tile height.
+            choose("road menu: open road toolbar", (MENUS["roads"], 11), 33),
+            key("road toolbar: choose bridge", "b"),
+            drag(
+                "main view: road bridge over lower end of lock site",
+                (64, 264),
+                (160, 312),
+            ),
+            click("bridges: choose the first road bridge", 240, 326),
+            key("reopen waterways toolbar by global key", "j"),
+            key("waterways toolbar: choose the lock for low-bridge check", "2"),
+            click(
+                "main view: fail to build lock under low bridge (150 m)",
+                96,
+                304,
+            ),
+            click("error message: close low-bridge lock refusal", 6, 48),
             click("waterways toolbar: close it", 327, 29),
             key("open the small map by hotkey to observe buoy", "f4"),
-            click("small map: switch to routes mode to observe buoy colour", 429, 443),
+            click("small map: switch to routes mode to observe buoy colour", 429, 310),
         ),
         (
             *("CmdBuildCanal", "CmdBuildLock", "CmdBuildShipDepot", "CmdBuildDock"),
@@ -6128,7 +6225,7 @@ giant_screenshot = SHIFT+X
             drag("main view: a canal", tile_at(3, 2), tile_at(6, 2)),
             with_ctrl(drag("main view: a lake", tile_at(3, 4), tile_at(5, 6))),
             click("waterways: choose the river", 593, 49),
-            drag("main view: a river", tile_at(6, -2), tile_at(8, -2)),
+            drag("main view: a river", tile_at(5, -2), tile_at(8, -2)),
             with_ctrl(
                 drag("main view: a diagonal river", tile_at(3, -2), tile_at(5, 0))
             ),
@@ -6136,19 +6233,40 @@ giant_screenshot = SHIFT+X
             click("waterways: choose the lock", 545, 49),
             move("main view: a lock on the slope", *tile_at(1, 2)),
             click("main view: build the lock", *tile_at(1, 2)),
+            click("main view: build a lock on the river slope", 64, 288),
             click("waterways: choose the aqueduct", 615, 49),
             move("main view: an aqueduct between two slopes", *tile_at(1, -2)),
             click("main view: build it", *tile_at(1, -2)),
             click("waterways: choose the demolition", 571, 49),
+            click("main view: demolish the river lock", 64, 288),
             drag(
                 "main view: demolish a part of the lake", tile_at(3, 4), tile_at(4, 5)
             ),
             click("waterways: close them, which ends the tool", 518, 29, 40),
+            at_tile(key("open land generation at (54, 113)", "f4"), 54, 113),
+            key("land generation: choose lower land", "q"),
+            click("land generation: set brush size to 2", 156, 78),
+            click(
+                "main view: lower inland tile (54, 113) to height 0",
+                *tile_at(-1, -1),
+            ),
+            key("close land generation", "delete"),
+            key("reopen editor waterways by key", "f8", 40),
+            click("waterways: choose canal for height-0 sea", 523, 49),
+            with_ctrl(click("main view: place height-0 editor sea", 320, 248)),
+            click("waterways: close them again", 518, 29, 40),
         ),
-        ("CmdBuildCanal", "CmdBuildLock", "CmdBuildBridge", "CmdClearArea"),
+        (
+            "CmdBuildCanal",
+            "CmdBuildLock",
+            "CmdBuildBridge",
+            "CmdClearArea",
+            "CmdTerraformLand",
+        ),
         save=LATER_SAVE,
         editor=True,
         files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_editor_waterways(path),
     ),
     # The airport and waterways toolbars of a company without vehicles, once it may have none.
     "gui-toolbars-disabled": Script(
@@ -13855,6 +13973,142 @@ industry_list = CTRL+SHIFT+J
             },
         },
     ),
+    # Hostile takeover across locks, aqueduct, ship depots, canals, OBJECT_OWNED_LAND,
+    # plain rail, airport, docks, road stops, objects and industry exclusivity/founder roles.
+    "gui-takeover-water": Script(
+        "32bpp-optimized",
+        (
+            key("open cheats to switch to company 1", "ctrl+alt+c"),
+            click("cheats: switch to company 1 (+)", 17, 63),
+            click("cheats: close", 6, 28),
+            at_tile(
+                key("open landscaping toolbar at (138, 111)", "l"),
+                138,
+                111,
+            ),
+            key("landscaping: choose purchase land", "u"),
+            click(
+                "main view: buy land at (138, 112) as company 1",
+                *tile_at(0, 1),
+            ),
+            key("close landscaping toolbar", "delete"),
+            key("open cheats to switch back to company 0", "ctrl+alt+c"),
+            click("cheats: switch back to company 0 (-)", 7, 63),
+            click("cheats: close", 6, 28),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            click("buy company: click Yes to buy company 1", 225, 365),
+            key("company 0: open company view", "f9"),
+            click("company 0: open infrastructure details", 368, 132),
+            together(
+                "unpause ~10 rounds for CheckCaches then pause",
+                key("", "f1", wait=15),
+                key("", "f1", wait=5),
+            ),
+        ),
+        ("CmdBuildObjectArea", "CmdBuyCompany", "CmdPause"),
+        settings={"news_display": {"company_info": "off"}},
+        save=WATER_STRUCTURES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "VIEW": {0: {"zoom": 2}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.infrastructure_maintenance": 1,
+                    "difficulty.max_no_competitors": 0,
+                }
+            },
+            "PLYR": {0: {"money": 50_000_000}},
+            "INDY": {
+                0: {"founder": 1, "exclusive_supplier": 1, "exclusive_consumer": 1},
+                1: {"exclusive_supplier": 1},
+            },
+        },
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_takeover_water(path),
+    ),
+    # Hostile takeover across plain rail, signals, rail/road bridges, rail tunnels, crossings,
+    # depots, stations and objects on a mature 4-company network.
+    "gui-takeover-rail": Script(
+        "32bpp-optimized",
+        (
+            choose("companies menu: open AI company 2", (MENUS["companies"], 11), 52),
+            click("company 2: open hostile takeover dialog", 368, 184),
+            click("buy company 2: click Yes", 225, 365),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            click("buy company 1: click Yes", 225, 365),
+            key("company 0: open company view", "f9"),
+            click("company 0: open infrastructure details", 368, 132),
+            together(
+                "unpause ~10 rounds for CheckCaches then pause",
+                key("", "f1", wait=15),
+                key("", "f1", wait=5),
+            ),
+        ),
+        ("CmdBuyCompany", "CmdPause"),
+        settings={"news_display": {"company_info": "off"}},
+        save=BUSY_SAVE,
+        changed_by=_takeover_rail_save,
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_takeover_rail(path),
+    ),
+    # Bankruptcy across an owned road waypoint (becoming unowned road), OBJECT_OWNED_LAND (cleared),
+    # locks, aqueduct, ship depots, canals, rail, airport, docks, road stops and industry roles.
+    "gui-bankrupt-water": Script(
+        "32bpp-optimized",
+        (
+            key("open cheats to switch to company 1", "ctrl+alt+c"),
+            click("cheats: switch to company 1 (+)", 17, 63),
+            click("cheats: close", 6, 28),
+            at_tile(
+                key("open road toolbar by autoroad key at (138, 111)", "j"),
+                138,
+                111,
+            ),
+            drag(
+                "main view: build 3-tile road (138..140, 111) as company 1",
+                tile_at(0, 0),
+                tile_at(2, 0),
+            ),
+            key("road toolbar: choose road waypoint", "9"),
+            click(
+                "main view: build road waypoint at (139, 111) as company 1",
+                *tile_at(1, 0),
+            ),
+            key("open landscaping toolbar", "l"),
+            key("landscaping: choose purchase land", "u"),
+            click(
+                "main view: buy land at (138, 112) as company 1",
+                *tile_at(0, 1),
+            ),
+            key("close toolbars", "delete"),
+            key("open cheats to switch back to company 0", "ctrl+alt+c"),
+            click("cheats: switch back to company 0 (-)", 7, 63),
+            click("cheats: close", 6, 28),
+            together(
+                "unpause ~30 rounds across month-end bankruptcy then pause",
+                key("", "f1", wait=30),
+                key("", "f1", wait=5),
+            ),
+        ),
+        (
+            "CmdBuildLongRoad",
+            "CmdBuildRoadWaypoint",
+            "CmdBuildObjectArea",
+            "CmdPause",
+            "CmdCompanyCtrl",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=WATER_STRUCTURES_SAVE,
+        changed_by=_bankrupt_water_save,
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+        check_save=lambda path: _check_bankrupt_water(path),
+    ),
     # Company view, finances, and infrastructure in Hebrew (right-to-left) with wallclock units
     # and tram infrastructure.
     "gui-company-right-to-left": Script(
@@ -17243,6 +17497,192 @@ def _check_station_definitions_reload(save: Path) -> list[str]:
     ):
         if tile in animated:
             problems.append(f"{label} unexpectedly animated in ANIT")
+    return problems
+
+
+def _check_editor_waterways(save: Path) -> list[str]:
+    """Verify river-lock removal restores WaterClass::River on all three tiles and Ctrl+Click
+    Canal on a lowered height-0 inland tile places WaterClass::Sea owned by OWNER_WATER (17)."""
+    chunks = savegame.read_save(save)
+    mapt, mapo, map5, maph = (
+        chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5", "MAPH")
+    )
+    problems: list[str] = []
+    for x in (52, 53, 54):
+        tile = 105 * 128 + x
+        tt, wtt, wc = mapt[tile] >> 4, map5[tile], (mapo[tile] >> 5) & 3
+        if (tt, wtt, wc) != (6, 0, 2):
+            problems.append(
+                f"river lock tile ({x}, 105) expected MP_WATER/Clear/River (6, 0, 2), "
+                f"got ({tt}, {wtt}, {wc})"
+            )
+    sea = 113 * 128 + 54
+    tt, wtt, wc, owner, height = (
+        mapt[sea] >> 4,
+        map5[sea],
+        (mapo[sea] >> 5) & 3,
+        mapo[sea] & 0x1F,
+        maph[sea],
+    )
+    if (tt, wtt, wc, owner, height) != (6, 0, 0, 17, 0):
+        problems.append(
+            f"editor height-0 sea (54, 113) expected (6, 0, 0, 17, 0), "
+            f"got ({tt}, {wtt}, {wc}, {owner}, {height})"
+        )
+    return problems
+
+
+def _owned_tile_count(chunks: Mapping[str, Any], owners: set[int]) -> int:
+    """Count tiles whose MAPO low-5-bit owner is in `owners`, excluding ownerless tile types
+    (MP_HOUSE=3, MP_VOID=7, MP_INDUSTRY=8) per `src/tile_map.h:126-143`."""
+    return sum(
+        1
+        for t, o in zip(chunks["MAPT"]["raw"], chunks["MAPO"]["raw"], strict=True)
+        if (t >> 4) not in (3, 7, 8) and (o & 0x1F) in owners
+    )
+
+
+def _check_takeover_water(save: Path) -> list[str]:
+    """Verify Company 1 takeover into Company 0 transfers OBJECT_OWNED_LAND, lock, aqueduct,
+    ship depots, canals, rail, airport, docks, road stops, objects and industry roles."""
+    chunks = savegame.read_save(save)
+    plyr = savegame.rows(chunks, "PLYR")
+    mapt, mapo, map5 = (chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5"))
+    problems: list[str] = []
+    if 1 in plyr:
+        problems.append("company 1 still present in PLYR after takeover")
+    if leftover := _owned_tile_count(chunks, {1}):
+        problems.append(f"company 1 retained {leftover} owned tiles after takeover")
+    bought = 112 * 256 + 138
+    objs = savegame.rows(chunks, "OBJS")
+    bought_types = [r["type"] for r in objs.values() if r["location.tile"] == bought]
+    if mapt[bought] >> 4 != 10 or (mapo[bought] & 0x1F) != 0 or bought_types != [3]:
+        problems.append(
+            f"OBJECT_OWNED_LAND (138, 112) expected MP_OBJECT/owner 0/type [3], "
+            f"got tt={mapt[bought] >> 4} owner={mapo[bought] & 0x1F} objs={bought_types}"
+        )
+    for label, x, y, expected_tt in (
+        ("lock", 160, 190, 6),
+        ("aqueduct", 169, 190, 9),
+        ("canal ship depot", 154, 190, 6),
+        ("sea ship depot", 63, 111, 6),
+        ("canal", 72, 111, 6),
+        ("plain rail", 21, 39, 1),
+        ("airport", 116, 125, 5),
+        ("dock", 68, 114, 5),
+        ("road stop", 132, 130, 5),
+        ("statue", 227, 126, 10),
+    ):
+        tile = y * 256 + x
+        if mapt[tile] >> 4 != expected_tt or (mapo[tile] & 0x1F) != 0:
+            problems.append(
+                f"transferred {label} ({x}, {y}) expected tt={expected_tt} owner=0, "
+                f"got tt={mapt[tile] >> 4} owner={mapo[tile] & 0x1F}"
+            )
+    hq = 129 * 256 + 129
+    if mapt[hq] >> 4 != 0:
+        problems.append(
+            f"company 1 HQ (129, 129) expected cleared (0), got {mapt[hq] >> 4}"
+        )
+    if (map5[190 * 256 + 160] >> 4) != 2:
+        problems.append("lock middle tile (160, 190) lost WaterTileType::Lock")
+    indy = savegame.rows(chunks, "INDY")
+    got0 = (
+        indy[0]["founder"],
+        indy[0]["exclusive_supplier"],
+        indy[0]["exclusive_consumer"],
+    )
+    got1 = (
+        indy[1]["founder"],
+        indy[1]["exclusive_supplier"],
+        indy[1]["exclusive_consumer"],
+    )
+    if got0 != (0, 0, 0) or got1 != (16, 0, 255):
+        problems.append(f"INDY roles expected (0,0,0)/(16,0,255), got {got0}/{got1}")
+    return problems
+
+
+def _check_takeover_rail(save: Path) -> list[str]:
+    """Verify Companies 1 & 2 takeover into Company 0 transfers plain rail, signals,
+    rail bridges, rail tunnels and road bridges."""
+    chunks = savegame.read_save(save)
+    plyr = savegame.rows(chunks, "PLYR")
+    mapt, mapo, map5 = (chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5"))
+    problems: list[str] = []
+    for company in (1, 2):
+        if company in plyr:
+            problems.append(f"company {company} still present in PLYR after takeover")
+    if leftover := _owned_tile_count(chunks, {1, 2}):
+        problems.append(f"companies 1/2 retained {leftover} owned tiles after takeover")
+    for label, x, y, expected_tt in (
+        ("plain rail", 209, 4, 1),
+        ("signal", 18, 10, 1),
+        ("rail bridge", 211, 5, 9),
+        ("rail tunnel", 170, 205, 9),
+        ("road bridge", 25, 10, 9),
+    ):
+        tile = y * 256 + x
+        if mapt[tile] >> 4 != expected_tt or (mapo[tile] & 0x1F) != 0:
+            problems.append(
+                f"transferred {label} ({x}, {y}) expected tt={expected_tt} owner=0, "
+                f"got tt={mapt[tile] >> 4} owner={mapo[tile] & 0x1F}"
+            )
+    if (map5[10 * 256 + 18] >> 6) != 1:
+        problems.append("signal tile (18, 10) lost RailTileType::Signals")
+    return problems
+
+
+def _check_bankrupt_water(save: Path) -> list[str]:
+    """Verify Company 1 bankruptcy converts owned road waypoint to unowned normal road, clears
+    OBJECT_OWNED_LAND and private structures, releases canals/locks/aqueduct to OWNER_NONE,
+    and resets industry roles."""
+    chunks = savegame.read_save(save)
+    plyr = savegame.rows(chunks, "PLYR")
+    mapt, mapo, map5 = (chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5"))
+    problems: list[str] = []
+    if 1 in plyr:
+        problems.append("company 1 still present in PLYR after bankruptcy")
+    if leftover := _owned_tile_count(chunks, {1}):
+        problems.append(f"company 1 retained {leftover} owned tiles after bankruptcy")
+    wp = 111 * 256 + 139
+    if (mapt[wp] >> 4, map5[wp] >> 6, mapo[wp] & 0x1F) != (2, 0, 16):
+        problems.append(
+            f"road waypoint (139, 111) expected unowned normal road (2, 0, 16), "
+            f"got ({mapt[wp] >> 4}, {map5[wp] >> 6}, {mapo[wp] & 0x1F})"
+        )
+    bought = 112 * 256 + 138
+    if (mapt[bought] >> 4) != 0:
+        problems.append(
+            f"OBJECT_OWNED_LAND (138, 112) expected MP_CLEAR (0), got {mapt[bought] >> 4}"
+        )
+    for label, x, y, expected_tt, expected_owner in (
+        ("lock", 160, 190, 6, 16),
+        ("aqueduct", 169, 190, 9, 16),
+        ("canal", 72, 111, 6, 16),
+        ("canal ship depot", 154, 190, 6, 16),
+        ("sea ship depot", 63, 111, 6, 17),
+        ("plain rail", 21, 39, 0, 16),
+        ("airport", 116, 125, 0, 16),
+        ("dock water", 68, 114, 6, 17),
+        ("dock shore", 69, 114, 0, 16),
+        ("HQ", 129, 129, 0, 16),
+        ("statue", 227, 126, 0, 16),
+    ):
+        tile = y * 256 + x
+        if (mapt[tile] >> 4, mapo[tile] & 0x1F) != (expected_tt, expected_owner):
+            problems.append(
+                f"bankrupt {label} ({x}, {y}) expected ({expected_tt}, {expected_owner}), "
+                f"got ({mapt[tile] >> 4}, {mapo[tile] & 0x1F})"
+            )
+    indy = savegame.rows(chunks, "INDY")
+    for idx in (0, 1):
+        got = (
+            indy[idx]["founder"],
+            indy[idx]["exclusive_supplier"],
+            indy[idx]["exclusive_consumer"],
+        )
+        if got != (16, 255, 255):
+            problems.append(f"INDY[{idx}] expected (16, 255, 255), got {got}")
     return problems
 
 
