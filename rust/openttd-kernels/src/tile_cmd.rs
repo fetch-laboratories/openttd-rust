@@ -210,12 +210,6 @@ pub(crate) const fn has_animate_tile_proc(kind: TileType) -> bool {
         TileType::MP_HOUSE | TileType::MP_STATION | TileType::MP_INDUSTRY | TileType::MP_OBJECT
     )
 }
-/// `MayAnimateTile`, for `tile_cmd.h`'s inline facade.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_may_animate_abi(tile: u32) -> u8 {
-    let map = crate::map_func::World::new(crate::animated_tile::services().shared());
-    u8::from(may_animate_tile(&map, TileIndex::from_base(tile)))
-}
 
 /// Native `VehicleEnterTileState`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -310,29 +304,6 @@ pub(crate) fn add_produced_cargo(
     }
 }
 
-/// `AddAcceptedCargo`, for the land information window.
-///
-/// # Safety
-/// `acceptance` is the caller's live `CargoArray`, and `always_accepted` its live mask or null.
-#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
-    tile: TileIndex,
-    acceptance: *mut u32,
-    always_accepted: *mut u64,
-) {
-    let world = &World::new(shared());
-    // SAFETY: The caller's array, which nothing else reaches during the call.
-    let acceptance = unsafe { &mut *acceptance.cast::<CargoArray>() };
-    add_accepted_cargo(
-        world,
-        tile,
-        acceptance,
-        always_accepted.cast(),
-        &crate::station::Ctx::from_world(world),
-    );
-}
-
 /// `AddAcceptedCargo(tile, acceptance, nullptr)`, for the windows: the cargo that a tile accepts.
 #[must_use]
 pub fn accepted_cargo_of_tile(tile: TileIndex) -> CargoArray {
@@ -341,24 +312,6 @@ pub fn accepted_cargo_of_tile(tile: TileIndex) -> CargoArray {
     let c = crate::station::Ctx::from_world(world);
     add_accepted_cargo(world, tile, &mut acceptance, std::ptr::null_mut(), &c);
     acceptance
-}
-
-/// `AddProducedCargo`, for the console fixtures of objects and towns.
-///
-/// # Safety
-/// `produced` is the caller's live `CargoArray`.
-#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_add_produced_cargo(tile: TileIndex, produced: *mut u32) {
-    let world = &World::new(shared());
-    // SAFETY: The caller's array, which nothing else reaches during the call.
-    let produced = unsafe { &mut *produced.cast::<CargoArray>() };
-    add_produced_cargo(
-        world,
-        tile,
-        produced,
-        &crate::station::Ctx::from_world(world),
-    );
 }
 
 #[cfg(test)]

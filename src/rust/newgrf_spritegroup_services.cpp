@@ -11,7 +11,6 @@
 #include "../newgrf_engine.h"
 #include "../newgrf_industries.h"
 #include "../newgrf_industrytiles.h"
-#include "../newgrf_object.h"
 #include "../industry.h"
 #include "../industry_map.h"
 #include "object_ffi.h"
@@ -85,7 +84,6 @@ static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexce
 	if (auto *v = dynamic_cast<VehicleScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Vehicle, &v->state, scope);
 	else if (auto *i = dynamic_cast<IndustriesScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Industries, &i->context, scope);
 	else if (auto *it = dynamic_cast<IndustryTileScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::IndustryTile, &it->context, scope);
-	else if (auto *o = dynamic_cast<ObjectScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Object, &o->context, scope);
 	else if (auto *t = dynamic_cast<TownScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Town, &t->context, scope);
 	else *out = ScopeValue(OpenTTDScopeClass::Base, nullptr, scope);
 }
@@ -103,9 +101,6 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 	} else if (auto *it = dynamic_cast<IndustryTileResolverObject *>(ro)) {
 		out->resolver_class = OpenTTDResolverClass::IndustryTile; out->state = &it->gfx;
 		ScopeBinding(&it->indtile_scope, &out->self_scope); ScopeBinding(&it->ind_scope, &out->parent_scope);
-	} else if (auto *o = dynamic_cast<ObjectResolverObject *>(ro)) {
-		out->resolver_class = OpenTTDResolverClass::Object; out->state = &o->object_scope.context;
-		ScopeBinding(&o->object_scope, &out->self_scope);
 	}
 }
 /**

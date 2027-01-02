@@ -17643,6 +17643,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             ),
             "ticks": 1,
             "short_checkpoint": True,
+            **({"witnesses": True} if script.witnesses else {}),
             **({"settings": script.settings} if script.settings else {}),
         }
         for name, script in SCRIPTS.items()
@@ -18671,6 +18672,43 @@ def _check_landscape_limits(save: Path) -> list[str]:
     return problems
 
 
+def _check_object_psa(chunks: savegame.Chunks) -> list[str]:
+    problems: list[str] = []
+    found_storage = next(
+        (
+            storage
+            for row in savegame.rows(chunks, "PSAC").values()
+            if (storage := row.get("storage"))
+            and len(storage) >= 18
+            and storage[newgrf_objects.PSA_WRITABLE_SLOT]
+            == newgrf_objects.PSA_WRITABLE_VALUE
+        ),
+        None,
+    )
+    if found_storage is None:
+        return ["PSAC missing OBV8 parent-town storage with slot 2 == 0x430"]
+    if found_storage[newgrf_objects.PSA_LIVE_HASH_SLOT] == 0:
+        problems.append("PSAC slot 3 (live-variable checksum) is 0")
+    for label, slots in (
+        ("Built", newgrf_objects.PSA_BUILT_SLOTS),
+        ("TileLoopNorth", newgrf_objects.PSA_NORTH_SLOTS),
+    ):
+        vals = [found_storage[s] & 0xFFFFFFFF for s in slots]
+        if any(v == 0 for v in vals):
+            problems.append(f"PSAC {label} slots {slots} contain zero: {vals}")
+            continue
+        highs = [v >> 16 for v in vals]
+        if any((a & b) != a for a, b in zip(highs, highs[1:], strict=False)):
+            problems.append(
+                f"PSAC {label} high 16 bits did not follow SB(random, 0, 16, Random()) monotonic OR: {[hex(v) for v in vals]}"
+            )
+        if len({v & 0xFFFF for v in vals}) < 2:
+            problems.append(
+                f"PSAC {label} low 16 bits should refresh per tile: {[hex(v) for v in vals]}"
+            )
+    return problems
+
+
 def _check_object_callbacks(save: Path) -> list[str]:
     problems: list[str] = []
     hq_save = save.parents[1] / "hq_level5.sav"
@@ -18688,13 +18726,11 @@ def _check_object_callbacks(save: Path) -> list[str]:
 
     chunks = savegame.read_save(save)
     mapt, mapo = chunks["MAPT"]["raw"], chunks["MAPO"]["raw"]
-    # WaterBeacon under bridge (195, 75) must remain MP_OBJECT with a bridge above it (MAPT bits 2..3 != 0).
     under_bridge = 75 * 256 + 195
     if (mapt[under_bridge] >> 4) != 10 or (mapt[under_bridge] & 0x0C) == 0:
         problems.append(
             f"(195,75) expected intact MP_OBJECT (10) with bridge above, got type={mapt[under_bridge] >> 4} bridge={mapt[under_bridge] & 0x0C:#x}"
         )
-    # After stop_ai 2, canal (72,111), river (73,111), sea (4,4) water classes are restored and statue (227,126) cleared.
     for label, x, y, expected_wc in (
         ("canal", 72, 111, 1),
         ("river", 73, 111, 2),
@@ -18711,40 +18747,7 @@ def _check_object_callbacks(save: Path) -> list[str]:
         problems.append(
             f"Company 1 statue (227,126) expected cleared MP_CLEAR (0), got {mapt[statue] >> 4}"
         )
-    # Verify PSAC persistent storage: slot 2 == 0x430 (readonly write 0x431 rejected), slot 3 != 0,
-    # slots 10..13 (Built) and 14..17 (TileLoopNorth) nonzero with OpenTTD's SB(random, 0, 16, Random())
-    # high-half monotonic OR accumulation and distinct refreshed low 16 bits.
-    psac_rows = savegame.rows(chunks, "PSAC")
-    found_storage: tuple[int, ...] | None = None
-    for row in psac_rows.values():
-        storage = row.get("storage")
-        if storage and len(storage) >= 18 and storage[newgrf_objects.PSA_WRITABLE_SLOT] == newgrf_objects.PSA_WRITABLE_VALUE:
-            found_storage = storage
-            break
-    if found_storage is None:
-        problems.append("PSAC missing OBV8 parent-town storage with slot 2 == 0x430")
-    else:
-        if found_storage[newgrf_objects.PSA_LIVE_HASH_SLOT] == 0:
-            problems.append("PSAC slot 3 (live-variable checksum) is 0")
-        for label, slots in (
-            ("Built", newgrf_objects.PSA_BUILT_SLOTS),
-            ("TileLoopNorth", newgrf_objects.PSA_NORTH_SLOTS),
-        ):
-            vals = [found_storage[s] & 0xFFFFFFFF for s in slots]
-            if any(v == 0 for v in vals):
-                problems.append(f"PSAC {label} slots {slots} contain zero: {vals}")
-            else:
-                highs = [v >> 16 for v in vals]
-                lows = {v & 0xFFFF for v in vals}
-                if any((a & b) != a for a, b in zip(highs, highs[1:], strict=False)):
-                    problems.append(
-                        f"PSAC {label} high 16 bits did not follow SB(random, 0, 16, Random()) monotonic OR: {[hex(v) for v in vals]}"
-                    )
-                if len(lows) < 2:
-                    problems.append(
-                        f"PSAC {label} low 16 bits should refresh per tile: {[hex(v) for v in vals]}"
-                    )
-    return problems
+    return problems + _check_object_psa(chunks)
 
 
 def _check_animation_lifecycle(save: Path) -> list[str]:
@@ -19006,23 +19009,20 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     ):
         newgrf_drawing.check_loaded(run)
     for group, branches in script.witnesses:
-        core.branch_witnesses(scenario, run, role, group, branches)
+        if counts := core.branch_witnesses(scenario, run, role, group, branches):
+            core.findings(result)[f"{mode}_{group}_witnesses"] = counts
+    if script.check_save is not None and run["snapshots"]:
+        tag = "save" if role == "reference" else "candidate-save"
+        result["problems"] += [
+            f"{mode}/{tag}: {problem}"
+            for problem in script.check_save(run["snapshots"][-1])
+        ]
     if role == "reference":
         result["problems"] += [
             f"{mode}: {problem}"
             for problem in original_problems(name, run["dir"], mode)
         ]
-        if script.check_save is not None and run["snapshots"]:
-            result["problems"] += [
-                f"{mode}/save: {problem}"
-                for problem in script.check_save(run["snapshots"][-1])
-            ]
         return
-    if script.check_save is not None and run["snapshots"]:
-        result["problems"] += [
-            f"{mode}/candidate-save: {problem}"
-            for problem in script.check_save(run["snapshots"][-1])
-        ]
     # Coverage hands the reference run to both roles.
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:

@@ -41,9 +41,8 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_object::{ObjectFlag, ObjectFlags, ObjectSpec, ObjectSpecRef};
 use crate::newgrf_spritegroup::{
-    NativeResolverObject, NativeScopeResolver, RegisterSpan, ResolverClass, ResolverObject,
-    ResolverObjectMethods, ResolverScopes, ScopeClass, ScopeData, ScopeResolver,
-    VarSpriteGroupScope,
+    RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
+    ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::object_base::{OBJECT_POOL, Object, ObjectRef, iterate_objects};
 use crate::object_map::{get_object_index, get_object_type, is_object_type, is_object_type_tile};
@@ -241,30 +240,13 @@ pub(crate) fn emplace_cleared_object(first_tile: TileIndex, area: TileArea) -> u
     })
 }
 
-/// The hidden entry of `CmdBuildTunnel`, for the kept objects fixture.
-#[repr(C)]
+/// The hidden entry of `CmdBuildTunnel`.
 #[derive(Clone, Copy)]
-pub struct HiddenArea {
+pub(crate) struct HiddenArea {
     /// The entry's index.
     pub index: usize,
     /// The entry's `first_tile` before it was hidden.
     pub first_tile: TileIndex,
-}
-
-/// `coa != nullptr && coa->first_tile != tile` of `FindClearedObject(tile)`, for the kept
-/// objects fixture.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_indirectly_cleared_abi(tile: TileIndex, log_x: u32) -> u8 {
-    let coa = find_cleared_object(Map::from_log_x(log_x), tile);
-    u8::from(coa.is_some_and(|coa| first_tile(coa) != tile))
-}
-
-/// `CmdBuildTunnel`'s hiding of its end tile, for the kept objects fixture.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_tunnel_hide(tile: TileIndex, log_x: u32) -> HiddenArea {
-    hide_for_tunnel(Map::from_log_x(log_x), tile)
 }
 
 /// `CmdBuildTunnel`'s hiding of `end_tile` from the terraforming command: mark the tile as
@@ -278,13 +260,6 @@ pub(crate) fn hide_for_tunnel(map: Map, end_tile: TileIndex) -> HiddenArea {
     let first_tile = first_tile(index);
     set_first_tile(index, TileIndex::INVALID_TILE);
     HiddenArea { index, first_tile }
-}
-
-/// `CmdBuildTunnel`'s restoring of its end tile, for the kept objects fixture.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_restore_first(hidden: HiddenArea) {
-    restore_after_tunnel(hidden);
 }
 
 /// `_cleared_object_areas[(uint)coa_index].first_tile = old_first_tile` of `CmdBuildTunnel`.
@@ -301,22 +276,10 @@ pub struct ObjectServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// The resolver table.
-    pub resolver: *const ResolverServices,
     /// The shared table.
     pub shared: *const Services,
     /// The town table, for the house table's cargo scale.
     pub towns: *const crate::town::Leaves,
-}
-
-/// The native leaves of the C++-built `ObjectResolverObject`.
-#[repr(C)]
-pub struct ResolverServices {
-    /// `town_scope.has_value()` of a C++-built `ObjectResolverObject`: the scope, or null.
-    pub existing_town: extern "C" fn(*mut NativeResolverObject) -> *mut NativeScopeResolver,
-    /// `town_scope.emplace(*this, t, readonly)` of a C++-built `ObjectResolverObject`.
-    pub make_town:
-        extern "C" fn(*mut NativeResolverObject, *mut Town, bool) -> *mut NativeScopeResolver,
 }
 
 /// The tables the object bodies share.
@@ -483,27 +446,6 @@ pub(crate) fn is_available(spec: *const ObjectSpec) -> bool {
             || read_field!(spec, end_of_life_date) < read_field!(spec, introduction_date) + 365)
 }
 
-/// `ObjectSpec::IsEverAvailable`, for the native member.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_object_ever_available_abi(spec: *const ObjectSpec) -> u8 {
-    u8::from(is_ever_available(spec))
-}
-
-/// `ObjectSpec::WasEverAvailable`, for the native member.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_object_was_available_abi(spec: *const ObjectSpec) -> u8 {
-    u8::from(was_ever_available(spec))
-}
-
-/// `ObjectSpec::IsAvailable`, for the native member.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_object_available_abi(spec: *const ObjectSpec) -> u8 {
-    u8::from(is_available(spec))
-}
-
 /// `BuildObject`: actually build the object. `type` is the type of object to build, `tile`
 /// the tile to build the northern tile of the object on, `owner` the owner of the object,
 /// `town` the town the tile is related with (null for the closest) and `view` the view for
@@ -622,21 +564,6 @@ pub(crate) fn build_object(
     crate::witness::hit(crate::witness::OBJECT_BUILD);
 }
 
-/// `BuildObject`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the export and its caller's live object table")]
-pub unsafe extern "C" fn openttd_rust_object_build(
-    s: *const ObjectServices,
-    r#type: ObjectType,
-    tile: TileIndex,
-    owner: Owner,
-    town: *mut Town,
-    view: u8,
-) {
-    // SAFETY: The caller passes the installed table.
-    build_object(unsafe { &*s }, r#type, tile, owner, town, view);
-}
-
 /// `IncreaseCompanyHQSize`: increase the HQ size. `tile` is the (northern) tile of the
 /// company HQ.
 fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
@@ -685,18 +612,6 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
     }
 }
 
-/// `UpdateCompanyHQ`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the export and its caller's live object table")]
-pub unsafe extern "C" fn openttd_rust_object_update_hq(
-    s: *const ObjectServices,
-    tile: TileIndex,
-    score: u32,
-) {
-    // SAFETY: The caller passes the installed table.
-    update_company_hq(unsafe { &*s }, tile, score);
-}
-
 /// `UpdateObjectColours`: updates the colour of the object whenever a company changes. `c` is
 /// the company the company colour changed of, and `index` its `c->index`.
 #[expect(
@@ -733,18 +648,6 @@ pub(crate) fn update_object_colours(
     crate::witness::hit(crate::witness::OBJECT_COLOURS);
 }
 
-/// `UpdateObjectColours`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the export and its caller's live object table")]
-pub unsafe extern "C" fn openttd_rust_object_colours(
-    s: *const ObjectServices,
-    c: *const crate::company_base::Company,
-) {
-    let c = crate::company::CompanyRef(c.cast_mut());
-    // SAFETY: The caller passes the installed table.
-    update_object_colours(unsafe { &*s }, c, c.index());
-}
-
 /// Arguments of `CmdBuildObject`, in command order.
 #[derive(Clone, Copy, Debug)]
 pub struct CmdBuildObject {
@@ -771,38 +674,36 @@ pub struct CmdBuildObjectArea {
     pub diagonal: bool,
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `ObjectScopeResolver`'s members: the object scope of an `ObjectResolverObject`.
-    #[derive(Clone, Copy)]
-    "OpenTTDObjectScope" ["object_scope"] => pub struct ObjectScope {
-        /// The object the callback is ran for.
-        pub obj: *mut Object => "Object *",
-        /// Specification of the object type.
-        pub spec: *const ObjectSpec => "const ObjectSpec *",
-        /// The tile related to the object.
-        pub tile: TileIndex,
-        /// The view of the object.
-        pub view: u8,
-    }
-    /// The arguments of `ObjectResolverObject`'s constructor, under its parameter names.
-    #[derive(Clone, Copy)]
-    "OpenTTDObjectResolverArgs" ["object"] => pub struct ObjectResolverArgs {
-        /// Specification of the object type.
-        pub spec: *const ObjectSpec => "const ObjectSpec *",
-        /// Object being resolved.
-        pub obj: *mut Object => "Object *",
-        /// %Tile of the object.
-        pub tile: TileIndex,
-        /// View of the object.
-        pub view: u8,
-        /// Callback ID.
-        pub callback: CallbackID => "CallbackID",
-        /// First parameter (var 10) of the callback.
-        pub param1: u32,
-        /// Second parameter (var 18) of the callback.
-        pub param2: u32,
-    }
+/// `ObjectScopeResolver`'s members: the object scope of an `ObjectResolverObject`.
+#[derive(Clone, Copy)]
+pub struct ObjectScope {
+    /// The object the callback is ran for.
+    pub obj: *mut Object,
+    /// Specification of the object type.
+    pub spec: *const ObjectSpec,
+    /// The tile related to the object.
+    pub tile: TileIndex,
+    /// The view of the object.
+    pub view: u8,
+}
+
+/// The arguments of `ObjectResolverObject`'s constructor, under its parameter names.
+#[derive(Clone, Copy)]
+pub(crate) struct ObjectResolverArgs {
+    /// Specification of the object type.
+    pub spec: *const ObjectSpec,
+    /// Object being resolved.
+    pub obj: *mut Object,
+    /// %Tile of the object.
+    pub tile: TileIndex,
+    /// View of the object.
+    pub view: u8,
+    /// Callback ID.
+    pub callback: CallbackID,
+    /// First parameter (var 10) of the callback.
+    pub param1: u32,
+    /// Second parameter (var 18) of the callback.
+    pub param2: u32,
 }
 
 /// The command results of a body: its own, and the slots of the bodies it calls.
@@ -863,8 +764,7 @@ pub(crate) fn can_build_object_spec(spec: *const ObjectSpec, view: u8) -> bool {
     }
 
     if read_field!(spec, flags).test(ObjectFlag::OnlyInScenedit)
-        && ((!crate::genworld::generating()
-            && crate::session::game_mode() != GameMode::GM_EDITOR)
+        && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
             || current_company() != Owner::OWNER_NONE)
     {
         return false;
@@ -1640,14 +1540,6 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     }
 }
 
-/// `TileLoop_Object`, for the native tile-loop facade.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the export and its caller's live object table")]
-pub unsafe extern "C" fn openttd_rust_object_tile_loop(s: *const ObjectServices, tile: TileIndex) {
-    // SAFETY: The caller passes the installed table.
-    tile_loop_object(unsafe { &*s }, tile);
-}
-
 /// Whether an object of `type` stands within the 9x9 spiral around `tile`:
 /// `for (auto t : SpiralTileSequence(tile, 9)) if (IsObjectTypeTile(t, type)) ...`.
 fn object_type_in_spiral(c: Ctx<'_>, tile: TileIndex, r#type: ObjectType) -> bool {
@@ -2045,32 +1937,6 @@ fn terraform_tile_object(
     landscape_clear(c, out, flags, tile);
 }
 
-/// `TerraformTile_Object`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live records"
-)]
-pub unsafe extern "C" fn openttd_rust_object_terraform(
-    s: *const ObjectServices,
-    out: *mut CommandCost,
-    tile: TileIndex,
-    flags: u16,
-    z_new: i32,
-    tileh_new: u8,
-) {
-    // SAFETY: The caller passes the installed table and its live result.
-    let c = Ctx::new(unsafe { &*s });
-    terraform_tile_object(
-        c,
-        c.cost(out),
-        tile,
-        DoCommandFlags::from_base(flags),
-        z_new,
-        Slope::from_underlying(tileh_new),
-    );
-}
-
 /// `TerraformTile_Object`, for the landscape terraform command.
 pub(crate) fn terraform_tile_object_entry(
     s: &ObjectServices,
@@ -2108,29 +1974,6 @@ pub(crate) fn check_build_above_object(
     }
 
     landscape_clear(c, out, flags, tile);
-}
-
-/// `CheckBuildAbove_Object`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live records"
-)]
-pub unsafe extern "C" fn openttd_rust_object_build_above(
-    s: *const ObjectServices,
-    out: *mut CommandCost,
-    tile: TileIndex,
-    flags: u16,
-    height: i32,
-) {
-    // SAFETY: The caller passes the installed table and its live result.
-    check_build_above_object(
-        unsafe { &*s },
-        out,
-        tile,
-        DoCommandFlags::from_base(flags),
-        height,
-    );
 }
 
 /// `DoTriggerObjectTileAnimation`, with no extra `var18` bits.
@@ -2203,35 +2046,6 @@ fn trigger_object_animation(
     ret
 }
 
-/// `TriggerObjectTileAnimation`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live object"
-)]
-pub unsafe extern "C" fn openttd_rust_object_trigger_tile_abi(
-    o: *mut Object,
-    tile: TileIndex,
-    trigger: ObjectAnimationTrigger,
-    spec: *const ObjectSpec,
-) -> u8 {
-    u8::from(trigger_object_tile_animation(o, tile, trigger, spec))
-}
-
-/// `TriggerObjectAnimation`, for the native facade.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the export and its caller's live object table")]
-pub unsafe extern "C" fn openttd_rust_object_trigger_abi(
-    s: *const ObjectServices,
-    o: *mut Object,
-    trigger: ObjectAnimationTrigger,
-    spec: *const ObjectSpec,
-) -> u8 {
-    // SAFETY: The caller passes the installed table.
-    let c = Ctx::new(unsafe { &*s });
-    u8::from(trigger_object_animation(c, o, trigger, spec))
-}
-
 /// The installed object table, which `ResetNewGRFData` installs before it resets the objects,
 /// and so before any object entry.
 static INSTALLED: GameState<*const ObjectServices> = GameState::new(ptr::null());
@@ -2262,13 +2076,6 @@ fn animate_new_object_tile(s: &ObjectServices, tile: TileIndex) {
     );
 }
 
-/// [`animate_new_object_tile`], for the C++ facade.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_animate_object(tile: u32) {
-    animate_new_object_tile(services(), TileIndex::from_base(tile));
-}
-
 /// `AnimateTile_Object`.
 pub(crate) fn animate_tile_object(tile: TileIndex) {
     animate_new_object_tile(services(), tile);
@@ -2295,23 +2102,6 @@ impl ObjectScope {
     }
 }
 
-/// `ObjectScopeResolver::ObjectScopeResolver`, writing the C++ scope's member.
-///
-/// # Safety
-/// `scope` is the C++ scope's writable member.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's member")]
-pub unsafe extern "C" fn openttd_rust_object_scope_init(
-    scope: *mut ObjectScope,
-    obj: *mut Object,
-    spec: *const ObjectSpec,
-    tile: TileIndex,
-    view: u8,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { scope.write(ObjectScope::new(obj, spec, tile, view)) };
-}
-
 impl ObjectResolverArgs {
     /// The constructor's arguments with its defaults: view 0, no callback and no parameters.
     pub(crate) const fn new(spec: *const ObjectSpec, obj: *mut Object, tile: TileIndex) -> Self {
@@ -2335,17 +2125,6 @@ pub(crate) fn get_random_bits(s: &ObjectServices, scope: &ObjectScope) -> u32 {
     } else {
         0
     }
-}
-
-/// `ObjectScopeResolver::GetRandomBits`, for the C++ scope's override.
-///
-/// # Safety
-/// `scope` is the C++ scope's live member.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's member")]
-pub unsafe extern "C" fn openttd_rust_object_random_bits(scope: *const ObjectScope) -> u32 {
-    // SAFETY: The caller's contract.
-    get_random_bits(services(), unsafe { &*scope })
 }
 
 /// `GetObjectIDAtOffset`: make an analysis of a tile and get the object type. `tile` is the
@@ -2690,27 +2469,9 @@ pub(crate) unsafe fn get_variable(
     }
 }
 
-/// `ObjectScopeResolver::GetVariable`, for the C++ scope's override.
-///
-/// # Safety
-/// `ro` is the scope's evaluating record, `scope` the C++ scope's live member and `available`
-/// its writable flag.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's records")]
-pub unsafe extern "C" fn openttd_rust_object_variable(
-    ro: *const ResolverObject,
-    scope: *const ObjectScope,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_variable(services(), ro, &*scope, variable, parameter, available) }
-}
-
 /// `ObjectResolverObject::GetTown`: get the town resolver scope that belongs to this object
 /// resolver. On the first call, the town scope is created (if possible), in `holder`, the
-/// `town_scope` of a Rust-built or a C++-built object. Returns the town scope, if available.
+/// `town_scope` of a Rust-built object. Returns the town scope, if available.
 pub(crate) fn get_town<H: TownHolder>(
     s: &ObjectServices,
     object_scope: &ObjectScope,
@@ -2747,88 +2508,24 @@ pub(crate) fn object_get_scope<T>(
     }
 }
 
-/// The `town_scope` of the C++-built `ObjectResolverObject` `ro`, through the object
-/// resolver table's two bindings.
-struct NativeObjectTownHolder<'a> {
-    /// The object resolver table.
-    r: &'a ResolverServices,
-    /// The C++ object.
-    ro: *mut NativeResolverObject,
-}
-impl TownHolder for NativeObjectTownHolder<'_> {
-    type Scope = *mut NativeScopeResolver;
-    fn existing(&mut self) -> Option<*mut NativeScopeResolver> {
-        let town = (self.r.existing_town)(self.ro);
-        (!town.is_null()).then_some(town)
-    }
-    fn emplace(&mut self, t: *mut Town, readonly: bool) -> *mut NativeScopeResolver {
-        (self.r.make_town)(self.ro, t, readonly)
-    }
-}
-
-/// `ObjectResolverObject::GetTown` of the C++-built object `ro`, whose object scope is
-/// `object_scope`: its C++ town scope, or null.
-fn native_town(
-    s: &ObjectServices,
-    ro: *mut NativeResolverObject,
-    object_scope: &ObjectScope,
-) -> Option<*mut NativeScopeResolver> {
-    let holder = NativeObjectTownHolder {
-        r: table(s.resolver),
-        ro,
-    };
-    get_town(s, object_scope, holder)
-}
-
-/// `ObjectResolverObject::GetScope`, for the C++ object's override, which C++ calls on an
-/// object that may never have been evaluated: the C++ addresses of the object scope `own`,
-/// its town scope or `default_scope`.
+/// `ObjectResolverObject::GetTown` of the evaluating Rust-built object `ro`, whose object scope
+/// is `object_scope`, as a scope value.
 ///
 /// # Safety
-/// `ro` is the live C++ object whose scope `own` holds `object_scope`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's records")]
-pub unsafe extern "C" fn openttd_rust_object_scope(
-    object_scope: *const ObjectScope,
-    ro: *mut NativeResolverObject,
-    own: *mut NativeScopeResolver,
-    default_scope: *mut NativeScopeResolver,
-    scope: u8,
-) -> *mut NativeScopeResolver {
-    let s = services();
-    object_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        own,
-        // SAFETY: The caller's contract.
-        || native_town(s, ro, unsafe { &*object_scope }),
-        default_scope,
-    )
-}
-
-/// `ObjectResolverObject::GetTown` of the evaluating object `ro`, whose object scope is
-/// `object_scope`, as a scope value: the town scope a Rust-built object holds, or the C++
-/// object's, whose address `bind` turns into a value.
-///
-/// # Safety
-/// `ro` is the evaluating object's live record with its scopes bound.
-#[allow(unsafe_code, reason = "the evaluating record and its state")]
+/// `ro` is the evaluating Rust-built object's live record with its scopes bound.
+#[expect(unsafe_code, reason = "the evaluating record and its state")]
 pub(crate) unsafe fn evaluating_town(
     s: &ObjectServices,
     ro: *mut ResolverObject,
     object_scope: &ObjectScope,
-    bind: impl FnOnce(*mut NativeScopeResolver) -> ScopeResolver,
 ) -> Option<ScopeResolver> {
-    // SAFETY: The caller's contract.
-    let (native, state) = unsafe { ((*ro).native, (*ro).scopes.state) };
-    if native.is_null() {
-        let object = state.cast::<ObjectResolverObject>();
-        // SAFETY: A Rust-built object's state is the object itself, live through its
-        // evaluation.
-        let holder = RustTownHolder::new(unsafe { &raw mut (*object).town_scope });
-        get_town(s, object_scope, holder)
-    } else {
-        native_town(s, native, object_scope).map(bind)
-    }
+    // SAFETY: The caller's contract: every `ResolverClass::OBJECT` is Rust-built, so its state
+    // is the live `ObjectResolverObject` itself through its evaluation.
+    let holder = unsafe {
+        let object = (*ro).scopes.state.cast::<ObjectResolverObject>();
+        RustTownHolder::new(&raw mut (*object).town_scope)
+    };
+    get_town(s, object_scope, holder)
 }
 
 /// `ObjectResolverObject::GetDebugID`: the object's local ID.
@@ -2840,36 +2537,10 @@ pub(crate) fn get_debug_id(scope: &ObjectScope) -> u32 {
     u32::from(read_field!(scope.spec, grf_prop.local_id))
 }
 
-/// `ObjectResolverObject::GetDebugID`, for the C++ object's override.
-///
-/// # Safety
-/// `scope` is the C++ object's live object scope.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's member")]
-pub unsafe extern "C" fn openttd_rust_object_debug_id(scope: *const ObjectScope) -> u32 {
-    // SAFETY: The caller's contract.
-    get_debug_id(unsafe { &*scope })
-}
-
 /// The body of `ObjectResolverObject`'s constructor: the root group of `ro`.
 fn object_resolver_object_body(ro: &mut ResolverObject, spec: *const ObjectSpec, obj: *mut Object) {
     let group = object_spec_sprite_group(spec, !obj.is_null());
     ro.root_spritegroup = group;
-}
-
-/// The body of `ObjectResolverObject`'s constructor, for the C++ object.
-///
-/// # Safety
-/// `ro` is the C++ object's live record.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's record")]
-pub unsafe extern "C" fn openttd_rust_object_resolver_object(
-    ro: *mut ResolverObject,
-    spec: *const ObjectSpec,
-    obj: *mut Object,
-) {
-    // SAFETY: The caller's contract.
-    object_resolver_object_body(unsafe { &mut *ro }, spec, obj);
 }
 
 /// `ObjectResolverObject`: a resolver object to be used with feature 0F spritegroups.
@@ -2935,24 +2606,6 @@ impl ResolverObjectMethods<'static> for ObjectResolverObject {
 pub(crate) fn get_object_callback(args: &ObjectResolverArgs, regs100: RegisterSpan) -> u16 {
     let mut object = ObjectResolverObject::new(args);
     object.resolve_callback(regs100)
-}
-
-/// `GetObjectCallback`, for the C++ facade.
-///
-/// # Safety
-/// `args` is live, and `registers` holds `count` writable values or is null with `count`
-/// zero.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's records")]
-pub unsafe extern "C" fn openttd_rust_object_callback(
-    args: *const ObjectResolverArgs,
-    registers: *mut i32,
-    count: usize,
-) -> u16 {
-    // SAFETY: The caller's contract: `registers` addresses `count` writable registers for the call.
-    let regs100 = unsafe { RegisterSpan::from_raw(registers, count) };
-    // SAFETY: The caller's contract.
-    get_object_callback(unsafe { &*args }, regs100)
 }
 
 /// The items of the objects that the current company owns: `ObjectPickerCallbacks::FillUsedItems`
@@ -3047,16 +2700,10 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDObjectHiddenArea" ["landscape"] => HiddenArea { index, first_tile };
-    "OpenTTDObjectResolverServices" ["landscape"] => ResolverServices {
-        existing_town,
-        make_town,
-    };
     "OpenTTDObjectServices" ["landscape"] => ObjectServices {
         command,
         company,
         cost,
-        resolver,
         shared,
         towns,
     };
@@ -3118,7 +2765,7 @@ mod tests {
             let _ = hide_for_tunnel(map, other);
         }
         restore_after_tunnel(hidden);
-        assert!(!find_cleared_object(map, origin).is_some_and(|coa| first_tile(coa) != origin));
+        assert!(find_cleared_object(map, origin).is_none_or(|coa| first_tile(coa) == origin));
         let second = hide_for_tunnel(map, TileIndex::from_base(11));
         assert_eq!(second.index, hidden.index);
         assert_eq!(second.first_tile, origin);
@@ -3342,6 +2989,7 @@ mod tests {
         use crate::landscape_type::LandscapeType;
         use crate::map_func::fixture::TestMap;
         use crate::object_base::fixture::TestObjects;
+        use crate::openttd::SwitchMode;
         use crate::timer_game_calendar::CalendarDate;
         use std::cell::Cell;
         crate::services_assert::isolate_test!(isolate_test_record);
@@ -3349,20 +2997,18 @@ mod tests {
         #[cfg(test)]
         thread_local! {
             static TRIGGER_SET: Cell<bool> = const { Cell::new(true) };
-            static ABORT_CALLBACKS: Cell<u32> = const { Cell::new(0) };
-            static SET_CALLS: Cell<u32> = const { Cell::new(0) };
-            static INC_CALLS: Cell<u32> = const { Cell::new(0) };
+            static COUNTS: Cell<[u32; 3]> = const { Cell::new([0; 3]) }; // [aborts, sets, incs]
         }
         extern "C" fn on_abort() {
-            ABORT_CALLBACKS.set(ABORT_CALLBACKS.get() + 1);
+            let mut c = COUNTS.get();
+            c[0] += 1;
+            COUNTS.set(c);
         }
         extern "C" fn observe(is_set: u8, cls: u8, _total: u32) -> u8 {
             if cls == GenWorldProgress::GWP_OBJECT.to_underlying() {
-                if is_set != 0 {
-                    SET_CALLS.set(SET_CALLS.get() + 1);
-                } else {
-                    INC_CALLS.set(INC_CALLS.get() + 1);
-                }
+                let mut c = COUNTS.get();
+                c[if is_set != 0 { 1 } else { 2 }] += 1;
+                COUNTS.set(c);
                 if (is_set != 0) == TRIGGER_SET.get() {
                     crate::genworld::abort_generating_world();
                 }
@@ -3370,8 +3016,7 @@ mod tests {
             0
         }
 
-        let _map = TestMap::new(6, 6);
-        let _objects = TestObjects::new();
+        let (_map, _objects) = (TestMap::new(6, 6), TestObjects::new());
         crate::newgrf_object::reset_objects();
         let shared = Services {
             map: crate::map_func::fixture::statics(),
@@ -3385,8 +3030,8 @@ mod tests {
         };
 
         // Freeform edges on a waterless clear map make `OBJECT_LIGHTHOUSE` (ScaleByWater)
-        // scale to amount 0, reaching `increase_generating_world_progress(GWP_OBJECT)` cleanly
-        // without calling into command/town mocks; disabling `OBJECT_TRANSMITTER` skips index 0.
+        // scale to amount 0, reaching `increase_generating_world_progress(GWP_OBJECT)` cleanly;
+        // disabling `OBJECT_TRANSMITTER` skips index 0.
         settings_game().construction.freeform_edges.set(true);
         settings_game()
             .game_creation
@@ -3401,29 +3046,15 @@ mod tests {
         crate::genworld::set_generating(true);
         crate::genworld::set_progress_observer(Some(observe));
 
-        for (trigger_set, mode, expected_switch, exp_sets, exp_incs) in [
-            (
-                true,
-                GameMode::GM_NORMAL,
-                crate::openttd::SwitchMode::SM_MENU,
-                1,
-                0,
-            ),
-            (
-                false,
-                GameMode::GM_EDITOR,
-                crate::openttd::SwitchMode::SM_EDITOR,
-                1,
-                1,
-            ),
+        for (trigger_set, mode, expected_switch, expected_counts) in [
+            (true, GameMode::GM_NORMAL, SwitchMode::SM_MENU, [1, 1, 0]),
+            (false, GameMode::GM_EDITOR, SwitchMode::SM_EDITOR, [1, 1, 1]),
         ] {
             TRIGGER_SET.set(trigger_set);
-            ABORT_CALLBACKS.set(0);
-            SET_CALLS.set(0);
-            INC_CALLS.set(0);
+            COUNTS.set([0; 3]);
             crate::genworld::clear_abort_for_test();
             crate::session::set_game_mode(mode);
-            crate::session::set_switch_mode(crate::openttd::SwitchMode::SM_NONE);
+            crate::session::set_switch_mode(SwitchMode::SM_NONE);
             crate::genworld::prepare_generate_world_progress();
             crate::genworld::generate_world_set_abort_callback(Some(on_abort));
             // SAFETY: Live test tables; `out`/`tmp`/`aux` are not touched because amount == 0.
@@ -3435,18 +3066,9 @@ mod tests {
                     ptr::null_mut(),
                 )
             };
-            assert!(
-                matches!(outcome, Err(crate::genworld::Failure::Abort)),
-                "trigger_set={trigger_set}"
-            );
-            assert_eq!(SET_CALLS.get(), exp_sets, "trigger_set={trigger_set}");
-            assert_eq!(INC_CALLS.get(), exp_incs, "trigger_set={trigger_set}");
-            assert_eq!(ABORT_CALLBACKS.get(), 1, "trigger_set={trigger_set}");
-            assert_eq!(
-                crate::session::switch_mode(),
-                expected_switch,
-                "trigger_set={trigger_set}"
-            );
+            assert!(matches!(outcome, Err(crate::genworld::Failure::Abort)));
+            assert_eq!(COUNTS.get(), expected_counts);
+            assert_eq!(crate::session::switch_mode(), expected_switch);
         }
 
         crate::genworld::set_progress_observer(None);

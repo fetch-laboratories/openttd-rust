@@ -10,7 +10,8 @@
 #ifndef CLEAR_MAP_H
 #define CLEAR_MAP_H
 
-#include "bridge_map.h"
+#include "tile_map.h"
+#include "direction_type.h"
 #include "industry_type.h"
 
 /**

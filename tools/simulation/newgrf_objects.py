@@ -124,21 +124,14 @@ def var_adjusts(*terms: Term) -> bytes:
     return bytes(encoded)
 
 
-def dsg(
+def _dsg_bytes(
+    kind: int,
     feature: int,
     setid: int,
     terms: Sequence[Term],
-    groups: Mapping[int, int],
-    default: int,
-    *,
-    parent: bool = False,
+    ranges_and_default: tuple[Mapping[int, int], int],
 ) -> bytes:
-    """Action 2 dword DeterministicSpriteGroup (`0x89` self, `0x8A` parent).
-
-    Action 2 treats `nvar == 0` as a calculated result rather than jumping to `default`,
-    so an empty `groups` map emits a single range forwarding to `default`.
-    """
-    kind = 0x8A if parent else 0x89
+    groups, default = ranges_and_default
     ranges = groups if groups else {0: default}
     return (
         bytes((2, feature, setid, kind))
@@ -147,6 +140,28 @@ def dsg(
         + b"".join(word(g) + dword(v) + dword(v) for v, g in ranges.items())
         + word(default)
     )
+
+
+def dsg(
+    feature: int,
+    setid: int,
+    terms: Sequence[Term],
+    groups: Mapping[int, int],
+    default: int,
+) -> bytes:
+    """Action 2 self-scope dword DeterministicSpriteGroup (`0x89`)."""
+    return _dsg_bytes(0x89, feature, setid, terms, (groups, default))
+
+
+def parent_dsg(
+    feature: int,
+    setid: int,
+    terms: Sequence[Term],
+    groups: Mapping[int, int],
+    default: int,
+) -> bytes:
+    """Action 2 parent-scope dword DeterministicSpriteGroup (`0x8A`)."""
+    return _dsg_bytes(0x8A, feature, setid, terms, (groups, default))
 
 
 def random_self(feature: int, setid: int, groups: Sequence[int]) -> bytes:
@@ -160,11 +175,10 @@ def random_self(feature: int, setid: int, groups: Sequence[int]) -> bytes:
 def _define_object(
     file: File,
     local: int,
-    label: bytes,
-    class_str: int,
-    name_str: int,
+    header: tuple[bytes, int, int],
     props: Mapping[int, bytes],
 ) -> None:
+    label, class_str, name_str = header
     base: list[tuple[int, bytes]] = [
         (0x08, label),
         (0x09, word(class_str)),
@@ -196,9 +210,7 @@ def objects_v8() -> bytes:
     _define_object(
         file,
         0,
-        b"OB8C",
-        0xD000,
-        0xD001,
+        (b"OB8C", 0xD000, 0xD001),
         {
             0x0C: b"\x22",
             0x10: word(FLAG_AUTOREMOVE),
@@ -209,9 +221,7 @@ def objects_v8() -> bytes:
     _define_object(
         file,
         1,
-        b"OB8C",
-        0xD000,
-        0xD002,
+        (b"OB8C", 0xD000, 0xD002),
         {
             0x0C: b"\x22",
             0x10: word(FLAG_ANIMATION | FLAG_ANIM_RANDOM_BITS),
@@ -233,9 +243,7 @@ def objects_v8() -> bytes:
     _define_object(
         file,
         2,
-        b"OB8C",
-        0xD000,
-        0xD003,
+        (b"OB8C", 0xD000, 0xD003),
         {
             0x0C: b"\x22",
             0x10: word(FLAG_ANIMATION),
@@ -249,9 +257,7 @@ def objects_v8() -> bytes:
     _define_object(
         file,
         3,
-        b"OB8C",
-        0xD000,
-        0xD004,
+        (b"OB8C", 0xD000, 0xD004),
         {
             0x0C: b"\x11",
             0x10: word(FLAG_BUILT_ON_WATER | FLAG_ANIMATION | FLAG_ALLOW_UNDER_BRIDGE),
@@ -322,7 +328,7 @@ def objects_v8() -> bytes:
     # SetID 12 (parent scope): attempts to write PSA_READONLY_ATTEMPT into slot 2 during
     # SlopeCheck (readonly -> must NOT overwrite 0x430 written on live object).
     file.add(
-        dsg(
+        parent_dsg(
             OBJECTS,
             12,
             [
@@ -333,7 +339,6 @@ def objects_v8() -> bytes:
             ],
             {},
             IS_RESULT | 0x400,
-            parent=True,
         )
     )
     # SetID 13: view 2 SlopeCheck — accept ONLY if var 0x60(0) == 3 (WaterBeacon still intact
@@ -395,7 +400,7 @@ def objects_v8() -> bytes:
     # slots 10..13 and writes PSA_WRITABLE_VALUE (0x430) into slot 2, reading it via 0x7C.
     for index, slot in enumerate(PSA_BUILT_SLOTS):
         file.add(
-            dsg(
+            parent_dsg(
                 OBJECTS,
                 20 + index,
                 [
@@ -409,7 +414,6 @@ def objects_v8() -> bytes:
                 ],
                 {},
                 IS_RESULT | 1,
-                parent=True,
             )
         )
     # SetID 24: Built dispatch by 2x2 tile offset `var 0x40 & 0x101`.
@@ -425,7 +429,7 @@ def objects_v8() -> bytes:
 
     # SetID 25 (parent scope): store live-variable checksum from temp reg 2 into PSA slot 3.
     file.add(
-        dsg(
+        parent_dsg(
             OBJECTS,
             25,
             [
@@ -436,7 +440,6 @@ def objects_v8() -> bytes:
             ],
             {},
             IS_RESULT | 2,
-            parent=True,
         )
     )
     # SetID 26: TileLoop handler invokes live procedure 0x7E(11), then stores PSA slot 3.
@@ -475,7 +478,7 @@ def objects_v8() -> bytes:
     # Local 2: NorthAnimV8 — stores full 32-bit var 0x10 per tile on TileLoopNorth into PSA 14..17.
     for index, slot in enumerate(PSA_NORTH_SLOTS):
         file.add(
-            dsg(
+            parent_dsg(
                 OBJECTS,
                 30 + index,
                 [
@@ -486,7 +489,6 @@ def objects_v8() -> bytes:
                 ],
                 {},
                 IS_RESULT | 1,
-                parent=True,
             )
         )
     file.add(
@@ -526,9 +528,7 @@ def objects_v7() -> bytes:
     _define_object(
         file,
         0,
-        b"OB7C",
-        0xD000,
-        0xD001,
+        (b"OB7C", 0xD000, 0xD001),
         {
             0x0C: b"\x11",
             0x15: word(MASK_SLOPE),

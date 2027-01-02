@@ -76,8 +76,6 @@ pub(crate) fn show_error_message(
     extra_msg: &EncodedString,
     company: CompanyID,
 ) {
-    #[cfg(feature = "native-test-support")]
-    crate::native_test_support::observe_error_message(wl, summary_msg, detailed_msg);
     let data = ErrorMessageData {
         is_critical: wl == WarningLevel::WL_CRITICAL,
         summary_msg: summary_msg.clone(),

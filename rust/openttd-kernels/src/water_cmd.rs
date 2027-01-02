@@ -65,7 +65,6 @@ use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
 use crate::window::installed::show_depot_window;
-use crate::witness as w;
 
 /// Immutable native service table: the water command callees that have no Rust port.
 #[repr(C)]
@@ -1003,7 +1002,6 @@ impl<'a> Ctx<'a> {
             }
             self.world.set_tile_owner(tile, Owner::OWNER_NONE);
         }
-        w::hit(w::WATER_CMD_OWNER);
     }
 
     /// `CheckBuildAbove_Water`.

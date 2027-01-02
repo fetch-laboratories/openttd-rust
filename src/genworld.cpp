@@ -48,7 +48,7 @@
 #include "industry.h"
 #include "rust/landscape_generation_frame.hpp"
 #include <optional>
-#include "rust/object_resolver_ffi.h"
+#include "rust/object_ffi.h"
 #include "rust/company_services.h"
 #include "rust/company_adapter.h"
 #include "rust/environment_services.h"
@@ -72,19 +72,9 @@ struct OpenTTDWorldFrame {
 	std::optional<RustWorldObjectScratch> objects;
 	std::optional<OpenTTDSessionFrame> session;
 };
-/* The Game Script core's frames, completion callbacks,
-	* mode switching and SaveOrLoad may throw. Their native frames outlive Rust. */
-template <typename F>
-static bool WorldException(OpenTTDWorldFrame *frame, F &&operation) noexcept
-{
-	try { operation(); }
-	catch (...) { frame->cancellation = std::current_exception(); return false; }
-	return true;
-}
 const OpenTTDWorldServices &GetRustWorldServices() noexcept
 {
 	static const OpenTTDWorldServices services{
-		.callback = [](OpenTTDWorldFrame *f, GWDoneProc *proc) noexcept { return WorldException(f, [=] { proc(); }); },
 		.engines = &EngineServices(),
 		.industry = &GetIndustryRustServices(),
 		.landscape = &GetRustLandscapeGenerationServices(),

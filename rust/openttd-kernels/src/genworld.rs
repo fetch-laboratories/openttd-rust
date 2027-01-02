@@ -118,15 +118,9 @@ pub const MAP_HEIGHT_LIMIT_AUTO_MINIMUM: u32 = 30;
 /// value.
 pub const MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM: u32 = 15;
 
-/// Procedure called when the genworld process finishes: a native `GWDoneProc`, or a Rust
-/// one that runs in its own session frame.
-#[derive(Clone, Copy)]
-pub(crate) enum GWDoneProc {
-    /// A native procedure, which may throw and is called through the frame.
-    Native(extern "C-unwind" fn()),
-    /// A Rust procedure of the session, such as `MakeNewGameDone`.
-    Session(fn(&crate::session::Session<'_>) -> crate::session::Outcome),
-}
+/// Procedure called when the genworld process finishes: a Rust procedure of the session,
+/// such as `MakeNewGameDone`.
+pub(crate) type GWDoneProc = fn(&crate::session::Session<'_>) -> crate::session::Outcome;
 /// Called when genworld is aborted.
 pub type GWAbortProc = extern "C" fn();
 
@@ -449,8 +443,6 @@ impl GenWorldInfo {
 }
 
 /// `_generating_world`: whether we are generating the map or not.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_generating_world")]
 static GENERATING_WORLD: GameState<bool> = GameState::new(false);
 /// `_generating_world`.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
@@ -496,8 +488,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables, native leaves and frame services of world generation.
     "OpenTTDWorldServices" ["genworld"] => pub struct WorldServices {
-        /// The native `GWDoneProc` `proc()`, in the frame.
-        pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C-unwind" fn()) -> bool,
         /// `StartupEngines`' table.
         pub engines: *const crate::engine::Services,
         /// `GenerateIndustries`' table.
@@ -798,14 +788,10 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         set_generating_world_progress(GenWorldProgress::GWP_GAME_START, 1)?;
         /* Call any callback */
-        match info.proc.get() {
-            Some(GWDoneProc::Native(proc)) => native((s.callback)(frame, proc))?,
-            Some(GWDoneProc::Session(proc)) => {
-                let call = (s.session_frame)(frame);
-                let _ = proc(&crate::session::Session::new(parent, call));
-                native((s.session_end)(frame))?;
-            }
-            None => {}
+        if let Some(proc) = info.proc.get() {
+            let call = (s.session_frame)(frame);
+            let _ = proc(&crate::session::Session::new(parent, call));
+            native((s.session_end)(frame))?;
         }
         increase_generating_world_progress(GenWorldProgress::GWP_GAME_START)?;
 
@@ -1028,37 +1014,6 @@ pub(crate) fn generate_world(
     scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
 
     _generate_world(session)
-}
-
-/// `GenerateWorld(mode, size_x, size_y, reset_settings, callback)`: a non-null `callback`
-/// registers the procedure it holds, null included, first.
-/// # Safety
-/// The module's contract; a non-null `callback` is readable at entry.
-#[allow(unsafe_code, reason = "a C ABI export for the native callers")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_generate_world_abi(
-    s: &crate::session::Services,
-    frame: *mut crate::session::Frame,
-    mode: GenWorldMode,
-    size_x: u32,
-    size_y: u32,
-    reset_settings: bool,
-    callback: *const Option<extern "C-unwind" fn()>,
-) -> u8 {
-    if !callback.is_null() {
-        // SAFETY: This function's contract.
-        generate_world_set_callback(unsafe { callback.read() }.map(GWDoneProc::Native));
-    }
-    u8::from(
-        generate_world(
-            &crate::session::Session::new(s, frame),
-            mode,
-            size_x,
-            size_y,
-            reset_settings,
-        )
-        .is_ok(),
-    )
 }
 
 /* clear_cmd.cpp */

@@ -8,7 +8,6 @@
 /** @file animated_tile.cpp Everything related to animated tiles. */
 
 #include "stdafx.h"
-#include "animated_tile_func.h"
 #include "animated_tile_map.h"
 #include "tile_cmd.h"
 #include "viewport_func.h"
@@ -30,7 +29,6 @@ static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 	};
 	return services;
 }
-void AddAnimatedTile(TileIndex tile, bool dirty) { openttd_rust_animation_add(tile.base(), dirty); }
 
 /* Bound before main() for the process: commands, PBS, cargo, visits, animation ticks and the resolvers
  * of purchase lists and drawing all read these tables. */

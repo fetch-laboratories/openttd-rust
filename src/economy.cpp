@@ -26,7 +26,6 @@
 #include "newgrf_station.h"
 #include "newgrf_airporttiles.h"
 #include "newgrf_roadstop.h"
-#include "object.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
 #include "sound_func.h"

@@ -214,7 +214,6 @@ impl Fixture {
                 ..tables::COMPANY
             }),
             cost: &FAKE_COMMAND_COSTS,
-            resolver: ptr::null(),
             shared,
             towns: growth,
         });

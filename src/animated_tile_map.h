@@ -22,23 +22,4 @@ enum class AnimatedTileState : uint8_t {
 	Animated = 3, ///< Tile is animated.
 };
 
-/**
- * Get the animated state of a tile.
- * @param t The tile.
- * @returns true iff the tile is animated.
- */
-inline AnimatedTileState GetAnimatedTileState(Tile t)
-{
-	return static_cast<AnimatedTileState>(GB(t.m6(), 0, 2));
-}
-
-/**
- * Set the animated state of a tile.
- * @param t The tile.
- */
-inline void SetAnimatedTileState(Tile t, AnimatedTileState state)
-{
-	SB(t.m6(), 0, 2, to_underlying(state));
-}
-
 #endif /* ANIMATED_TILE_MAP_H */

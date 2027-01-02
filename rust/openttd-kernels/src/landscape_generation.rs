@@ -2025,20 +2025,6 @@ pub(crate) unsafe fn convert_ground_tiles_into_water_tiles(a: *const GenerationS
     // SAFETY: The module's entry contract.
     unsafe { World::new(&*a) }.convert_ground_tiles_into_water_tiles();
 }
-/// `LoadHeightmap(dft, filename)`; fixtures call it, and generation through
-/// `generate_landscape`.
-/// # Safety
-/// The module's entry contract.
-#[cfg(feature = "native-test-support")]
-#[allow(unsafe_code, reason = "the module's entry contract")]
-pub(crate) unsafe fn load_heightmap(
-    a: *const GenerationServices,
-    dft: DetailedFileType,
-    filename: &[u8],
-) -> bool {
-    // SAFETY: The module's entry contract.
-    unsafe { World::new(&*a) }.load_heightmap(dft, filename)
-}
 
 crate::abi::layouts! {
     fn abi_layout;
@@ -2142,82 +2128,73 @@ mod tests {
         assert_eq!(crate::oracle::check(&oracle, "order-cutoff", order), 1271);
     }
 
-    /// Across all four climates, `generate_landscape(GWM_HEIGHTMAP)` declares `GWP_LANDSCAPE`
-    /// totals `3, 3, 15, 3` AND emits the exact same observed increment counts `3, 3, 15, 3`,
-    /// plus `GWP_RIVER >= 5` declared and observed increments.
-    #[test]
-    #[expect(unsafe_code, reason = "runs generate_landscape with live test tables")]
-    fn heightmap_generation_reports_four_climate_landscape_and_river_progress() {
-        use super::{GenerationServices, Loop, LoopStorage, generate_landscape};
-        use crate::fileio_func::fixture::TestSearchPaths;
-        use crate::fileio_type::DetailedFileType;
-        use crate::genworld::{GenWorldMode, GenWorldProgress, set_progress_observer};
-        use crate::landscape_type::LandscapeType;
-        use crate::map_func::fixture::TestMap;
-        use crate::settings_type::settings_game;
-        use crate::test_kit::TestDir;
-        use std::cell::RefCell;
+    #[cfg(test)]
+    thread_local! {
+        static PROGRESS_SETS: std::cell::RefCell<Vec<(u32, u32)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+        static PROGRESS_INCS: std::cell::RefCell<Vec<u32>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+        static PROGRESS_SHARED: std::cell::Cell<*const crate::services::Services> =
+            const { std::cell::Cell::new(std::ptr::null()) };
+    }
+
+    extern "C" fn observe_progress(is_set: u8, cls: u8, total: u32) -> u8 {
+        if is_set != 0 {
+            PROGRESS_SETS.with_borrow_mut(|v| v.push((u32::from(cls), total)));
+        } else {
+            PROGRESS_INCS.with_borrow_mut(|v| v.push(u32::from(cls)));
+        }
+        0
+    }
+
+    #[repr(C)]
+    struct TestLoopFrame {
+        loop_entry: super::Loop,
+        services: crate::tile_loop::Services,
+        water: crate::water::WaterServices,
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "constructs test tile-loop frame in caller storage"
+    )]
+    extern "C" fn begin_test_loop(storage: *mut super::LoopStorage) -> *const super::Loop {
         use std::ptr;
-        crate::services_assert::isolate_test!(isolate_test_record);
+        const { assert!(size_of::<TestLoopFrame>() <= size_of::<super::LoopStorage>()) };
+        let frame = storage.cast::<TestLoopFrame>();
+        // SAFETY: Caller provides aligned `LoopStorage` valid until `end_test_loop`.
+        unsafe {
+            (*frame).water = crate::water::WaterServices::TEST_TABLE;
+            (*frame).services = crate::tile_loop::Services {
+                shared: PROGRESS_SHARED.get(),
+                trees: ptr::null(),
+                industry: crate::tile_loop::IndustryServices {
+                    production: ptr::null(),
+                },
+                ground: crate::tile_loop::GroundServices {
+                    road_command: ptr::null(),
+                    water: &raw const (*frame).water,
+                },
+                town: ptr::null(),
+                station: ptr::null(),
+                objects: ptr::null(),
+            };
+            (*frame).loop_entry = super::Loop {
+                settings: crate::trees::LoopInputs {
+                    ambient_callback: false,
+                    size_x: 64,
+                },
+                services: &raw const (*frame).services,
+            };
+            &raw const (*frame).loop_entry
+        }
+    }
 
-        #[cfg(test)]
-        thread_local! {
-            static SETS: RefCell<Vec<(u8, u32)>> = const { RefCell::new(Vec::new()) };
-            static INCS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-            static SHARED_PTR: std::cell::Cell<*const crate::services::Services> =
-                const { std::cell::Cell::new(ptr::null()) };
-        }
-        extern "C" fn observe(is_set: u8, cls: u8, total: u32) -> u8 {
-            if is_set != 0 {
-                SETS.with_borrow_mut(|v| v.push((cls, total)));
-            } else {
-                INCS.with_borrow_mut(|v| v.push(cls));
-            }
-            0
-        }
-        #[repr(C)]
-        struct TestLoopFrame {
-            loop_entry: Loop,
-            services: crate::tile_loop::Services,
-            water: crate::water::WaterServices,
-        }
-        #[expect(unsafe_code, reason = "constructs test tile-loop frame in caller storage")]
-        extern "C" fn begin_loop(storage: *mut LoopStorage) -> *const Loop {
-            const { assert!(size_of::<TestLoopFrame>() <= size_of::<LoopStorage>()) };
-            let frame = storage.cast::<TestLoopFrame>();
-            // SAFETY: Caller provides aligned `LoopStorage` valid until `end_loop`.
-            unsafe {
-                (*frame).water = crate::water::WaterServices::TEST_TABLE;
-                (*frame).services = crate::tile_loop::Services {
-                    shared: SHARED_PTR.get(),
-                    trees: ptr::null(),
-                    industry: crate::tile_loop::IndustryServices {
-                        production: ptr::null(),
-                    },
-                    ground: crate::tile_loop::GroundServices {
-                        road_command: ptr::null(),
-                        water: &raw const (*frame).water,
-                    },
-                    town: ptr::null(),
-                    station: ptr::null(),
-                    objects: ptr::null(),
-                };
-                (*frame).loop_entry = Loop {
-                    settings: crate::trees::LoopInputs {
-                        ambient_callback: false,
-                        size_x: 64,
-                    },
-                    services: &raw const (*frame).services,
-                };
-                &raw const (*frame).loop_entry
-            }
-        }
-        extern "C" fn end_loop(_: *mut LoopStorage) {}
+    extern "C" fn end_test_loop(_: *mut super::LoopStorage) {}
 
-        // A 4x4 24-bpp BMP of uniform pixel 16 produces a flat height-3 clear landscape so
-        // `create_rivers` runs its well attempts and tile-loop pass cleanly without terraforming.
-        let mut bmp = Vec::new();
+    fn flat_heightmap_bmp() -> Vec<u8> {
         let pixels = [16_u8; 4 * 4 * 3];
+        let mut bmp = Vec::with_capacity(54 + pixels.len());
         bmp.extend_from_slice(b"BM");
         bmp.extend_from_slice(&u32::try_from(54 + pixels.len()).unwrap().to_le_bytes());
         bmp.extend_from_slice(&0_u32.to_le_bytes());
@@ -2231,20 +2208,38 @@ mod tests {
         bmp.extend_from_slice(&u32::try_from(pixels.len()).unwrap().to_le_bytes());
         bmp.extend_from_slice(&[0_u8; 16]);
         bmp.extend_from_slice(&pixels);
+        bmp
+    }
+
+    /// Across all four climates, `generate_landscape(GWM_HEIGHTMAP)` declares `GWP_LANDSCAPE`
+    /// totals `3, 3, 15, 3` AND emits the exact same observed increment counts `3, 3, 15, 3`,
+    /// plus `GWP_RIVER >= 5` declared and observed increments.
+    #[test]
+    #[expect(unsafe_code, reason = "runs generate_landscape with live test tables")]
+    fn heightmap_generation_reports_four_climate_landscape_and_river_progress() {
+        use super::{GenerationServices, generate_landscape};
+        use crate::fileio_func::fixture::TestSearchPaths;
+        use crate::fileio_type::DetailedFileType;
+        use crate::genworld::{GenWorldMode, GenWorldProgress, set_progress_observer};
+        use crate::landscape_type::LandscapeType;
+        use crate::map_func::fixture::TestMap;
+        use crate::settings_type::settings_game;
+        use crate::test_kit::TestDir;
+        use std::ptr;
+        crate::services_assert::isolate_test!(isolate_test_record);
 
         let dir = TestDir::new();
-        dir.write("scenario/heightmap/flat.bmp", &bmp);
+        dir.write("scenario/heightmap/flat.bmp", &flat_heightmap_bmp());
         let _paths = TestSearchPaths::new(&[&dir]);
-
         let _map = TestMap::new(6, 6);
         let shared = crate::services::Services {
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         };
-        SHARED_PTR.set(&raw const shared);
+        PROGRESS_SHARED.set(&raw const shared);
         let gen_services = GenerationServices {
-            begin_loop,
-            end_loop,
+            begin_loop: begin_test_loop,
+            end_loop: end_test_loop,
             landscape_commands: ptr::null(),
             shared: &raw const shared,
             trees: ptr::null(),
@@ -2262,10 +2257,10 @@ mod tests {
         settings_game().game_creation.min_river_length.set(4);
         crate::progress::set_modal_progress(true);
         crate::network::set_network_dedicated(true);
-        set_progress_observer(Some(observe));
+        set_progress_observer(Some(observe_progress));
 
-        let gwp_landscape = GenWorldProgress::GWP_LANDSCAPE.to_underlying();
-        let gwp_river = GenWorldProgress::GWP_RIVER.to_underlying();
+        let gwp_landscape = u32::from(GenWorldProgress::GWP_LANDSCAPE.to_underlying());
+        let gwp_river = u32::from(GenWorldProgress::GWP_RIVER.to_underlying());
 
         for (climate, expected_landscape) in [
             (LandscapeType::Temperate, 3_u32),
@@ -2275,25 +2270,24 @@ mod tests {
         ] {
             settings_game().game_creation.landscape.set(climate);
             crate::genworld::prepare_generate_world_progress();
-            SETS.with_borrow_mut(Vec::clear);
-            INCS.with_borrow_mut(Vec::clear);
+            PROGRESS_SETS.with_borrow_mut(Vec::clear);
+            PROGRESS_INCS.with_borrow_mut(Vec::clear);
 
             // SAFETY: Live test map and generation services.
             unsafe { super::initialize_landscape(&gen_services) };
             // SAFETY: Live test map and generation services.
-            let ok = unsafe { generate_landscape(&raw const gen_services, GenWorldMode::GWM_HEIGHTMAP) };
+            let ok =
+                unsafe { generate_landscape(&raw const gen_services, GenWorldMode::GWM_HEIGHTMAP) };
             assert_eq!(ok, Ok(true), "climate={climate:?}");
 
-            let sets = SETS.with_borrow(Clone::clone);
-            let incs = INCS.with_borrow(Clone::clone);
+            let sets = PROGRESS_SETS.with_borrow(Clone::clone);
+            let incs = PROGRESS_INCS.with_borrow(Clone::clone);
             let landscape_sets: Vec<u32> = sets
                 .iter()
                 .filter_map(|&(c, t)| (c == gwp_landscape).then_some(t))
                 .collect();
-            let landscape_incs = u32::try_from(
-                incs.iter().filter(|&&c| c == gwp_landscape).count(),
-            )
-            .unwrap();
+            let landscape_incs =
+                u32::try_from(incs.iter().filter(|&&c| c == gwp_landscape).count()).unwrap();
             let river_sets: Vec<u32> = sets
                 .iter()
                 .filter_map(|&(c, t)| (c == gwp_river).then_some(t))
@@ -2301,18 +2295,10 @@ mod tests {
             let river_incs =
                 u32::try_from(incs.iter().filter(|&&c| c == gwp_river).count()).unwrap();
 
-            assert_eq!(
-                landscape_sets,
-                vec![expected_landscape],
-                "climate={climate:?} set totals"
-            );
-            assert_eq!(
-                landscape_incs, expected_landscape,
-                "climate={climate:?} observed increments"
-            );
-            assert_eq!(river_sets.len(), 1, "climate={climate:?} river set count");
-            assert!(river_sets[0] >= 5, "climate={climate:?} river set total");
-            assert!(river_incs >= 5, "climate={climate:?} river increments");
+            assert_eq!(landscape_sets, vec![expected_landscape]);
+            assert_eq!(landscape_incs, expected_landscape);
+            assert_eq!(river_sets.len(), 1);
+            assert!(river_sets[0] >= 5 && river_incs >= 5);
         }
 
         set_progress_observer(None);

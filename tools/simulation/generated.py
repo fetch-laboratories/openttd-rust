@@ -363,6 +363,74 @@ def _decode_gsdt_int(save: Path, key: bytes) -> int:
     return struct.unpack(">q", raw[pos + len(marker) : pos + len(marker) + 8])[0]
 
 
+def _check_heightmap_climate_step(name: str, chunks: savegame.Chunks) -> None:
+    pats = savegame.rows(chunks, "PATS")[0]
+    if pats["construction.map_height_limit"] != 78:
+        raise RuntimeError(
+            f"{name}: expected auto map_height_limit=78, got {pats['construction.map_height_limit']}"
+        )
+    mapt, mapo = chunks["MAPT"]["raw"], chunks["MAPO"]["raw"]
+    rivers = sum(
+        1
+        for t, o in zip(mapt, mapo, strict=True)
+        if (t >> 4) == 6 and ((o >> 5) & 3) == 2
+    )
+    if rivers == 0:
+        raise RuntimeError(f"{name}: expected river tiles in climate")
+    if name == "climate-1":
+        snow = sum(
+            1
+            for t, m3 in zip(mapt, chunks["M3LO"]["raw"], strict=True)
+            if (t >> 4) == 0 and (m3 & 0x10) != 0
+        )
+        if snow == 0:
+            raise RuntimeError("climate-1: expected snow tiles in arctic")
+    elif name == "climate-2":
+        desert = sum(1 for t in mapt if (t & 3) == 1)
+        rainforest = sum(1 for t in mapt if (t & 3) == 2)
+        if desert == 0 or rainforest == 0:
+            raise RuntimeError(
+                f"climate-2: expected desert and rainforest, got {desert}/{rainforest}"
+            )
+
+
+def _check_heightmap_rot_step(name: str, chunks: savegame.Chunks) -> bytes:
+    maps = savegame.rows(chunks, "MAPS")[0]
+    maph = chunks["MAPH"]["raw"]
+    if (maps["dim_x"], maps["dim_y"]) != (64, 128):
+        raise RuntimeError(f"{name}: expected 64x128, got {maps}")
+    if len(set(maph)) < 2:
+        raise RuntimeError(f"{name}: heightmap produced flat heights")
+    return maph
+
+
+def _check_heightmap_reference_steps(save_dir: Path, step_names: list[str]) -> None:
+    rot_heights: dict[str, bytes] = {}
+    for name in step_names:
+        chunks = savegame.read_save(save_dir / f"{name}.sav")
+        if name.startswith("rot-"):
+            rot_heights[name] = _check_heightmap_rot_step(name, chunks)
+        elif name.startswith("climate-"):
+            _check_heightmap_climate_step(name, chunks)
+        elif name == "corrupt-fallback":
+            maph = chunks["MAPH"]["raw"]
+            if len(set(maph)) > 2:
+                raise RuntimeError(
+                    f"corrupt-fallback: expected flat fallback world, got {len(set(maph))} heights"
+                )
+        elif name == "orig-auto-height":
+            limit = savegame.rows(chunks, "PATS")[0]["construction.map_height_limit"]
+            if limit != 30:
+                raise RuntimeError(
+                    f"orig-auto-height: expected auto map_height_limit=30, got {limit}"
+                )
+    for aspect in ("wide", "tall"):
+        if rot_heights[f"rot-{aspect}-0-0"] == rot_heights[f"rot-{aspect}-1-0"]:
+            raise RuntimeError(
+                f"64x128 {aspect} CCW and CW heightmaps did not differ"
+            )
+
+
 def _check_heightmap_worlds(
     scenario: Scenario, run: core.Run, mode: core.Mode, role: core.Role, result: Result
 ) -> None:
@@ -373,61 +441,7 @@ def _check_heightmap_worlds(
         raise RuntimeError(f"{mode}/{role}: missing heightmap step saves: {missing}")
 
     if role == "reference":
-        rot_heights: dict[str, bytes] = {}
-        for name in step_names:
-            chunks = savegame.read_save(save_dir / f"{name}.sav")
-            maps = savegame.rows(chunks, "MAPS")[0]
-            pats = savegame.rows(chunks, "PATS")[0]
-            maph = chunks["MAPH"]["raw"]
-            mapt = chunks["MAPT"]["raw"]
-            mapo = chunks["MAPO"]["raw"]
-            if name.startswith("rot-"):
-                if (maps["dim_x"], maps["dim_y"]) != (64, 128):
-                    raise RuntimeError(f"{name}: expected 64x128, got {maps}")
-                if len(set(maph)) < 2:
-                    raise RuntimeError(f"{name}: heightmap produced flat heights")
-                rot_heights[name] = maph
-            elif name.startswith("climate-"):
-                if pats["construction.map_height_limit"] != 78:
-                    raise RuntimeError(
-                        f"{name}: expected auto map_height_limit=78, got {pats['construction.map_height_limit']}"
-                    )
-                rivers = sum(
-                    1
-                    for t, o in zip(mapt, mapo, strict=True)
-                    if (t >> 4) == 6 and ((o >> 5) & 3) == 2
-                )
-                if rivers == 0:
-                    raise RuntimeError(f"{name}: expected river tiles in climate")
-                if name == "climate-1":
-                    snow = sum(
-                        1
-                        for t, m3 in zip(mapt, chunks["M3LO"]["raw"], strict=True)
-                        if (t >> 4) == 0 and (m3 & 0x10) != 0
-                    )
-                    if snow == 0:
-                        raise RuntimeError("climate-1: expected snow tiles in arctic")
-                if name == "climate-2":
-                    desert = sum(1 for t in mapt if (t & 3) == 1)
-                    rainforest = sum(1 for t in mapt if (t & 3) == 2)
-                    if desert == 0 or rainforest == 0:
-                        raise RuntimeError(
-                            f"climate-2: expected desert and rainforest, got {desert}/{rainforest}"
-                        )
-            elif name == "corrupt-fallback":
-                if len(set(maph)) > 2:
-                    raise RuntimeError(
-                        f"corrupt-fallback: expected flat fallback world, got {len(set(maph))} heights"
-                    )
-            elif name == "orig-auto-height":
-                if pats["construction.map_height_limit"] != 30:
-                    raise RuntimeError(
-                        f"orig-auto-height: expected auto map_height_limit=30, got {pats['construction.map_height_limit']}"
-                    )
-        if rot_heights["rot-wide-0-0"] == rot_heights["rot-wide-1-0"]:
-            raise RuntimeError("64x128 wide CCW and CW heightmaps did not differ")
-        if rot_heights["rot-tall-0-0"] == rot_heights["rot-tall-1-0"]:
-            raise RuntimeError("64x128 tall CCW and CW heightmaps did not differ")
+        _check_heightmap_reference_steps(save_dir, step_names)
     else:
         ref_save_dir = run["dir"].parent / "reference" / "save"
         for name in step_names:
@@ -461,6 +475,23 @@ def _check_heightmap_worlds(
         result.setdefault("generation_witnesses", {})[mode] = counts
 
 
+def _check_gamescript_owner(
+    owner: str, run: core.Run, mode: core.Mode, role: core.Role, result: Result
+) -> None:
+    if owner == "gamescript-cap":
+        iters = _decode_gsdt_int(run["snapshots"][-1], b"iters")
+        if iters <= 0:
+            raise RuntimeError(f"{mode}/{role}: GenerationCap iters={iters} <= 0")
+        core.findings(result)[f"{mode}_{role}_gs_cap_iters"] = iters
+    else:
+        wakes = _decode_gsdt_int(run["snapshots"][-1], b"wakes")
+        if not 0 < wakes < 10:
+            raise RuntimeError(
+                f"{mode}/{role}: GenerationSleep wakes={wakes} outside (0, 10)"
+            )
+        core.findings(result)[f"{mode}_{role}_gs_sleep_wakes"] = wakes
+
+
 def check(
     scenario: Scenario, run: core.Run, mode: core.Mode, role: core.Role, result: Result
 ) -> None:
@@ -470,28 +501,16 @@ def check(
     if owner == "heightmaps":
         _check_heightmap_worlds(scenario, run, mode, role, result)
         return
-    if owner == "gamescript-cap":
-        iters = _decode_gsdt_int(run["snapshots"][-1], b"iters")
-        if iters <= 0:
-            raise RuntimeError(f"{mode}/{role}: GenerationCap iters={iters} <= 0")
-        core.findings(result)[f"{mode}_{role}_gs_cap_iters"] = iters
-        return
-    if owner == "gamescript-sleep":
-        wakes = _decode_gsdt_int(run["snapshots"][-1], b"wakes")
-        if not 0 < wakes < 10:
-            raise RuntimeError(
-                f"{mode}/{role}: GenerationSleep wakes={wakes} outside (0, 10)"
-            )
-        core.findings(result)[f"{mode}_{role}_gs_sleep_wakes"] = wakes
+    if owner in ("gamescript-cap", "gamescript-sleep"):
+        _check_gamescript_owner(owner, run, mode, role, result)
         return
 
     required = ["initialize", "fix_slopes", "watering"]
     required += ["tgp" if scenario["land_generator"] else "original"]
     climate = scenario["settings"]["game_creation"]["landscape"]
-    if climate == "arctic":
-        required += ["snow"]
-    if climate == "tropic":
-        required += ["coverage_edge", "rainforest"]
+    required += {"arctic": ["snow"], "tropic": ["coverage_edge", "rainforest"]}.get(
+        climate, []
+    )
     if not scenario["land_generator"]:
         required += ["template_ne", "template_se", "template_sw", "template_nw"]
     branches = {
@@ -522,6 +541,60 @@ def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "yapf=3"] if scenario.get("name") == "generate-river-search" else []
 
 
+def _mountain_height_pixel(x: int, y: int, w: int, h: int) -> int:
+    if x < 4 or x >= w - 6 or y < 4 or y >= h - 4:
+        return 0
+    if x < 20:
+        return 8  # Flat lowland plain (height ~2) for tropic desert.
+    if x < 36:
+        # Horseshoe ridge (height ~10) enclosing flat spring bowls (height ~8).
+        if y in (12, 13, 24, 25, 36, 37, 48, 49) and 24 <= x <= 35:
+            return 32
+        return 40
+    return max(0, 32 - ((x - 36) * 32) // 22)
+
+
+def _install_heightmap_worlds(run_dir: Path) -> None:
+    from .landscape import write_heightmaps
+
+    hm_dir = run_dir / "scenario/heightmap"
+    hm_dir.mkdir(parents=True, exist_ok=True)
+    write_heightmaps(hm_dir)
+    w, h = 64, 64
+    pixels = b"".join(
+        bytes(
+            v
+            for x in range(w)
+            for v in (_mountain_height_pixel(x, y, w, h),) * 3
+        )
+        for y in range(h)
+    )
+    header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
+    header += struct.pack(
+        "<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pixels), 0, 0, 0, 0
+    )
+    (hm_dir / "mountain.bmp").write_bytes(header + pixels)
+    (hm_dir / "corrupt.bmp").write_bytes(b"BM" + b"\0" * 18)
+
+    scripts = run_dir / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    (scripts / "autoexec.scr").write_text("exec scripts/step-00.scr\n")
+    (scripts / "game_start.scr").write_text("next\n")
+    for idx, (_name, commands) in enumerate(HEIGHTMAP_WORLD_STEPS):
+        lines: list[str] = []
+        if idx > 0:
+            lines.append(f"save {HEIGHTMAP_WORLD_STEPS[idx - 1][0]}")
+        lines.append(
+            f'alias next "schedule on-next-calendar-month scripts/step-{idx + 1:02d}.scr"'
+        )
+        lines.extend(commands)
+        (scripts / f"step-{idx:02d}.scr").write_text("\n".join(lines) + "\n")
+    last_name = HEIGHTMAP_WORLD_STEPS[-1][0]
+    (scripts / f"step-{len(HEIGHTMAP_WORLD_STEPS):02d}.scr").write_text(
+        f'save {last_name}\nalias next ""\n'
+    )
+
+
 def install(scenario: Scenario, run_dir: Path) -> None:
     owner = scenario.get("generation_owner")
     if owner in ("gamescript-cap", "gamescript-sleep"):
@@ -529,58 +602,4 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             core.ROOT / "tools/simulation/generation-game", run_dir / "game"
         )
     elif owner == "heightmaps":
-        from .landscape import write_heightmaps
-
-        hm_dir = run_dir / "scenario/heightmap"
-        hm_dir.mkdir(parents=True, exist_ok=True)
-        write_heightmaps(hm_dir)
-        # Smooth 64x64 horseshoe valley (height ~9 ridges on N/W/S around height ~8 flat springs,
-        # sloping gently East to sea) plus flat lowland plain on the West for tropic desert.
-        w, h = 64, 64
-        rows: list[bytes] = []
-        for y in range(h):
-            row = bytearray()
-            for x in range(w):
-                if x < 4 or x >= w - 6 or y < 4 or y >= h - 4:
-                    v = 0
-                elif x < 20:
-                    # Flat lowland plain (height ~2) for tropic desert.
-                    v = 8
-                elif x < 36:
-                    # Horseshoe ridge (height ~10) enclosing flat spring bowls (height ~8)
-                    # open toward the East so rivers flow downhill directly into the sea.
-                    if y in (12, 13, 24, 25, 36, 37, 48, 49) and 24 <= x <= 35:
-                        v = 32
-                    else:
-                        v = 40
-                else:
-                    # Smooth downhill ramp from x=36 (v=32) to sea at x=58 (v=0).
-                    v = max(0, 32 - ((x - 36) * 32) // 22)
-                row.extend((v, v, v))
-            rows.append(bytes(row))
-        pixels = b"".join(rows)
-        header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
-        header += struct.pack(
-            "<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pixels), 0, 0, 0, 0
-        )
-        (hm_dir / "mountain.bmp").write_bytes(header + pixels)
-        (hm_dir / "corrupt.bmp").write_bytes(b"BM" + b"\0" * 18)
-
-        scripts = run_dir / "scripts"
-        scripts.mkdir(parents=True, exist_ok=True)
-        (scripts / "autoexec.scr").write_text("exec scripts/step-00.scr\n")
-        (scripts / "game_start.scr").write_text("next\n")
-        for idx, (name, commands) in enumerate(HEIGHTMAP_WORLD_STEPS):
-            lines: list[str] = []
-            if idx > 0:
-                prev_name = HEIGHTMAP_WORLD_STEPS[idx - 1][0]
-                lines.append(f"save {prev_name}")
-            lines.append(
-                f'alias next "schedule on-next-calendar-month scripts/step-{idx + 1:02d}.scr"'
-            )
-            lines.extend(commands)
-            (scripts / f"step-{idx:02d}.scr").write_text("\n".join(lines) + "\n")
-        last_name = HEIGHTMAP_WORLD_STEPS[-1][0]
-        (scripts / f"step-{len(HEIGHTMAP_WORLD_STEPS):02d}.scr").write_text(
-            f'save {last_name}\nalias next ""\n'
-        )
+        _install_heightmap_worlds(run_dir)

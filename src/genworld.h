@@ -51,7 +51,6 @@ static const uint CUSTOM_SEA_LEVEL_MAX_PERCENTAGE = 90;   ///< Maximum percentag
 
 static const uint MAP_HEIGHT_LIMIT_AUTO_MINIMUM = 30; ///< When map height limit is auto, make this the lowest possible map height limit.
 
-typedef void GWDoneProc();  ///< Procedure called when the genworld process finishes
 typedef void GWAbortProc(); ///< Called when genworld is aborted
 
 /** Current stage of world generation process */
@@ -74,8 +73,5 @@ enum GenWorldProgress : uint8_t {
 
 /* genworld.cpp */
 void LoadTownData();
-
-static_assert(sizeof(bool) == 1 && alignof(bool) == 1);
-extern "C" bool _generating_world; ///< Whether we are generating the map or not; Rust's static (genworld.rs).
 
 #endif /* GENWORLD_H */

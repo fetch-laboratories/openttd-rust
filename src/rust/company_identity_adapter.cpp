@@ -6,7 +6,7 @@
 #include "../company_manager_face.h"
 #include "company_services.h"
 #include "engine_services.h"
-#include "object_resolver_ffi.h"
+#include "object_ffi.h"
 #include "town_ffi.h"
 #include "command_services_ffi.h"
 #include "company_identity_ffi.h"

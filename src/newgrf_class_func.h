@@ -11,7 +11,6 @@
 
 #include "table/strings.h"
 
-#include "rust/object_resolver_ffi.h"
 #include "rust/services_newgrf.h"
 
 template <typename Tspec, typename Tindex, Tindex Tmax>

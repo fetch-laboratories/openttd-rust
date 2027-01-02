@@ -11,7 +11,6 @@
 #include "script_bridge.hpp"
 #include "script_rail.hpp"
 #include "../script_instance.hpp"
-#include "../../bridge_map.h"
 #include "../../strings_func.h"
 #include "../../landscape_cmd.h"
 #include "../../road_cmd.h"

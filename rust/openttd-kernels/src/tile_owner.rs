@@ -139,24 +139,6 @@ pub(crate) unsafe fn change_tile_owner(
         }
     }
 }
-/// # Safety
-/// As [`change_tile_owner`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_tile_change_owner(
-    context: &Context,
-    tile: u32,
-    old: u8,
-    new: u8,
-) {
-    unsafe {
-        change_tile_owner(
-            context,
-            TileIndex::from_base(tile),
-            CompanyID::from_base(old),
-            CompanyID::from_base(new),
-        );
-    }
-}
 
 crate::abi::layouts! {
     fn abi_layout;

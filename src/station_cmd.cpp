@@ -24,7 +24,6 @@
 #include "timer/timer_game_calendar.h"
 #include "vehicle_func.h"
 #include "string_func.h"
-#include "animated_tile_func.h"
 #include "station_base.h"
 #include "station_func.h"
 #include "station_kdtree.h"
@@ -168,11 +167,6 @@ const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station
  * @return cost or failure of operation
  */
 
-
-void BuildOilRig(TileIndex tile)
-{
-	openttd_rust_station_build_oilrig(&GetRustStationCommandServices(), tile.base());
-}
 
 #include "rust/station_command_services.hpp"
 

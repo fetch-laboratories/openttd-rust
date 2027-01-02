@@ -117,28 +117,6 @@ inline void SetWaterClass(Tile t, WaterClass wc)
 }
 
 /**
- * Is it a plain water tile?
- * @param t Water tile to query.
- * @return \c true if any type of clear water like ocean, river, or canal.
- * @pre IsTileType(t, MP_WATER)
- */
-inline bool IsWater(Tile t)
-{
-	return GetWaterTileType(t) == WaterTileType::Clear;
-}
-
-/**
- * Is it a sea water tile?
- * @param t Water tile to query.
- * @return \c true if it is a sea water tile.
- * @pre IsTileType(t, MP_WATER)
- */
-inline bool IsSea(Tile t)
-{
-	return IsWater(t) && GetWaterClass(t) == WaterClass::Sea;
-}
-
-/**
  * Is it a coast tile?
  * @param t Water tile to query.
  * @return \c true if it is a sea water tile.
@@ -222,28 +200,6 @@ inline void MakeWater(Tile t, Owner o, WaterClass wc, uint8_t random_bits)
 inline void MakeSea(Tile t)
 {
 	MakeWater(t, OWNER_WATER, WaterClass::Sea, 0);
-}
-
-/**
- * Make a river tile
- * @param t The tile to change into river
- * @param random_bits Random bits to be set for this tile
- */
-inline void MakeRiver(Tile t, uint8_t random_bits)
-{
-	MakeWater(t, OWNER_WATER, WaterClass::River, random_bits);
-}
-
-/**
- * Make a canal tile
- * @param t The tile to change into canal
- * @param o The owner of the canal
- * @param random_bits Random bits to be set for this tile
- */
-inline void MakeCanal(Tile t, Owner o, uint8_t random_bits)
-{
-	assert(o != OWNER_WATER);
-	MakeWater(t, o, WaterClass::Canal, random_bits);
 }
 
 /**

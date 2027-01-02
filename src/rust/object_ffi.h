@@ -5,54 +5,23 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file object_ffi.h The object table and the object bodies' exports. */
+/** @file object_ffi.h The object service table and object pool handle. */
 #ifndef RUST_OBJECT_FFI_H
 #define RUST_OBJECT_FFI_H
-#include <cstddef>
-#include <cstdint>
-struct OpenTTDObjectHiddenArea { size_t index; uint32_t first_tile; };
 #include "services_ffi.h"
-#include "object_resolver_ffi.h"
 #include "command_services_ffi.h"
 #include "company_ffi.h"
 #include "town_ffi.h"
-#include "cargo_storage_ffi.h"
-struct ObjectSpec;
-struct Object;
-struct OpenTTDCompanyRecord;
 struct RustPoolCore;
-struct Town;
-struct GRFFile;
-struct OrthogonalTileArea;
-enum class WaterClass : uint8_t;
-enum class ObjectAnimationTrigger : uint8_t;
 struct OpenTTDObjectServices {
 	const OpenTTDCommandServices *command;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDCommandCostServices *cost;
-	const OpenTTDObjectResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTownLeaves *towns;
 };
-/* All calls are serialized by the game-state mutex, including across the GUI and
- * game threads. Indices survive append. No element pointer or allocation escapes;
- * callbacks may reenter only after every Rust state borrow has ended. */
+const OpenTTDObjectServices &GetRustObjectServices() noexcept;
 extern "C" {
-void openttd_rust_animate_object(uint32_t);
-uint8_t openttd_rust_object_trigger_tile_abi(Object *, uint32_t, uint8_t, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_trigger_tile(Object *a0, uint32_t a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_tile_abi(a0, a1, static_cast<uint8_t>(a2), a3) != 0; }
-uint8_t openttd_rust_object_trigger_abi(const OpenTTDObjectServices *, Object *, uint8_t, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_trigger(const OpenTTDObjectServices *a0, Object *a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_abi(a0, a1, static_cast<uint8_t>(a2), a3) != 0; }
 RustPoolCore *openttd_rust_object_pool();
-uint8_t openttd_rust_object_indirectly_cleared_abi(uint32_t, uint32_t);
-OpenTTDObjectHiddenArea openttd_rust_object_tunnel_hide(uint32_t, uint32_t);
-void openttd_rust_object_restore_first(OpenTTDObjectHiddenArea);
-void openttd_rust_object_build(const OpenTTDObjectServices *services, uint16_t type, uint32_t tile, uint8_t owner, Town *town, uint8_t view);
-void openttd_rust_object_update_hq(const OpenTTDObjectServices *services, uint32_t tile, uint32_t score);
-void openttd_rust_object_colours(const OpenTTDObjectServices *services, const OpenTTDCompanyRecord *c);
-void openttd_rust_object_tile_loop(const OpenTTDObjectServices *services, uint32_t tile);
-uint8_t openttd_test_object_generate(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, OpenTTDCommandCost *tmp, OpenTTDCommandCost *aux);
-void openttd_rust_object_terraform(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t z_new, Slope tileh_new);
-void openttd_rust_object_build_above(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t height);
 }
 #endif /* RUST_OBJECT_FFI_H */

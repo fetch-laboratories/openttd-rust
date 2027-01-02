@@ -29,21 +29,4 @@ enum class VehicleEnterTileState : uint8_t {
 
 using VehicleEnterTileStates = EnumBitSet<VehicleEnterTileState, uint8_t>;
 
-void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner);
-
-/* The faces of `tile_cmd.rs` for console fixtures. */
-extern "C" void openttd_rust_add_accepted_cargo(uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted);
-extern "C" void openttd_rust_add_produced_cargo(uint32_t tile, uint32_t *produced);
-inline void AddAcceptedCargo(TileIndex tile, CargoArray &acceptance, CargoTypes *always_accepted) { openttd_rust_add_accepted_cargo(tile.base(), acceptance.data(), always_accepted); }
-inline void AddProducedCargo(TileIndex tile, CargoArray &produced) { openttd_rust_add_produced_cargo(tile.base(), produced.data()); }
-
-/**
- * Test if a tile may be animated.
- * @param tile Tile to test.
- * @returns True iff the type of the tile has a handler for tile animation.
- */
-extern "C" uint8_t openttd_rust_may_animate_abi(uint32_t);
-extern "C++" inline bool openttd_rust_may_animate(uint32_t a0) { return openttd_rust_may_animate_abi(a0) != 0; }
-inline bool MayAnimateTile(TileIndex tile) { return openttd_rust_may_animate(tile.base()); }
-
 #endif /* TILE_CMD_H */

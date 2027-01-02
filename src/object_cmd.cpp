@@ -8,133 +8,21 @@
 /** @file object_cmd.cpp Handling of object tiles. */
 
 #include "stdafx.h"
-#include "rust/animation_ffi.h"
-#include "landscape.h"
-#include "command_func.h"
-#include "company_func.h"
-#include "viewport_func.h"
-#include "company_base.h"
 #include "town.h"
-#include "bridge_map.h"
-#include "genworld.h"
-#include "water.h"
-#include "window_func.h"
-#include "cheat_type.h"
-#include "object.h"
-#include "cargopacket.h"
-#include "core/random_func.hpp"
-#include "object_map.h"
-#include "object_base.h"
-#include "newgrf_config.h"
 #include "newgrf_object.h"
 #include "timer/timer_game_calendar.h"
-#include "vehicle_func.h"
-#include "station_func.h"
-#include "object_cmd.h"
-#include "landscape_cmd.h"
-
-#include "table/strings.h"
 
 #include "rust/command_services.h"
-#include "rust/landscape_loop_ffi.h"
-#include "rust/rail_command_ffi.h"
-#include "rust/ship_control_ffi.h"
-#include "rust/town_founding_ffi.h"
 #include "rust/company_adapter.h"
-#include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/ground_ffi.h"
-#include "rust/services_landscape.h"
 #include "rust/object_ffi.h"
-#include "rust/object_resolver_table.h"
-#include "abi-record-object.h"
-#include "rust/services_newgrf.h"
-
-#include "rust/movement_ffi.h"
+#include "rust/pool.hpp"
+#include "rust/town_ffi.h"
 
 #include "safeguards.h"
 
 /** The object pool's place in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _object_pool_base(PoolType::Normal, openttd_rust_object_pool());
-
-/**
- * Gets the ObjectType of the given object tile
- * @param t the tile to get the type from.
- * @pre IsTileType(t, MP_OBJECT)
- * @return the type.
- */
-ObjectType GetObjectType(Tile t)
-{
-	assert(IsTileType(t, MP_OBJECT));
-	return GetObjectByTile(t)->type;
-}
-
-/**
- * Actually build the object.
- * @param type  The type of object to build.
- * @param tile  The tile to build the northern tile of the object on.
- * @param owner The owner of the object.
- * @param town  Town the tile is related with.
- * @param view  The view for the object.
- * @pre All preconditions for building the object at that location
- *      are met, e.g. slope and clearness of tiles are checked.
- */
-void BuildObject(ObjectType type, TileIndex tile, CompanyID owner, Town *town, uint8_t view)
-{
-	openttd_rust_object_build(&GetRustObjectServices(), type, tile.base(), owner.base(), town, view);
-}
-
-
-/**
- * Update the CompanyHQ to the state associated with the given score
- * @param tile  The (northern) tile of the company HQ, or INVALID_TILE.
- * @param score The current (performance) score of the company.
- */
-void UpdateCompanyHQ(TileIndex tile, uint score)
-{
-	openttd_rust_object_update_hq(&GetRustObjectServices(), tile.base(), score);
-}
-
-/**
- * Updates the colour of the object whenever a company changes.
- * @param c The company the company colour changed of.
- */
-void UpdateObjectColours(const Company *c)
-{
-	openttd_rust_object_colours(&GetRustObjectServices(), c);
-}
-
-[[maybe_unused]] static void TileLoop_Object(uint32_t tile_index) noexcept
-{
-	openttd_rust_object_tile_loop(&GetRustObjectServices(), tile_index);
-}
-
-
-/**
- * Try to build a transmitter.
- * @return True iff a transmitter was built.
- */
-
-
-[[maybe_unused]] static void ChangeTileOwner_Object(TileIndex tile, Owner old_owner, Owner new_owner)
-{
-	/* The shared Rust dispatcher owns object ownership changes. */
-	ChangeTileOwner(tile, old_owner, new_owner);
-}
-
-[[maybe_unused]] static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
-{
-	CommandCost out;
-	openttd_rust_object_terraform(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), z_new, tileh_new);
-	return out;
-}
-
-[[maybe_unused]] static CommandCost CheckBuildAbove_Object(TileIndex tile, DoCommandFlags flags, Axis, int height)
-{
-	CommandCost out;
-	openttd_rust_object_build_above(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), height);
-	return out;
-}
 
 const OpenTTDObjectServices &GetRustObjectServices() noexcept
 {
@@ -146,13 +34,8 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
-		.resolver = &GetObjectResolverServices(),
 		.shared = &GetRustSharedServices(),
 		.towns = &GetRustTownServices(),
 	};
 	return services;
 }
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDObjectResolverServices.hpp"
-bool CheckAbi_object_cmd() { return AbiServicesComplete(*GetRustObjectServices().resolver); }

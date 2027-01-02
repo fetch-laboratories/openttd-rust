@@ -292,6 +292,7 @@ pub(crate) fn read_height_map(
 
 /// `GetHeightmapDimensions`: get the dimensions of a heightmap of type `dft`. `None` if
 /// loading of the image failed.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn get_heightmap_dimensions(
     dft: DetailedFileType,
@@ -311,34 +312,6 @@ pub fn file_to_saveload_heightmap_dimensions() -> Option<(u32, u32)> {
         crate::saveload::control::file_to_saveload(|file| open(file.name.as_slice()));
     })
     .map(|image| (image.width, image.height))
-}
-
-/// Export of `GetHeightmapDimensions` for its C++ facade, which writes the dimensions only
-/// on success.
-///
-/// # Safety
-/// `filename` views live bytes, and the outputs are writable.
-#[expect(unsafe_code, reason = "a C ABI export with two outputs")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_heightmap_dimensions(
-    dft: u8,
-    filename: crate::services::ByteSpan,
-    x: *mut u32,
-    y: *mut u32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let filename = unsafe { filename.bytes() };
-    let Some((width, height)) =
-        get_heightmap_dimensions(DetailedFileType::from_underlying(dft), filename)
-    else {
-        return u8::from(false);
-    };
-    // SAFETY: This function's contract.
-    unsafe {
-        x.write(width);
-        y.write(height);
-    }
-    u8::from(true)
 }
 
 #[cfg(test)]

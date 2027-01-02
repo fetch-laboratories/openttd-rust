@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `_cheats` of `cheat.cpp`: all the cheats, a process-wide static that C++ aliases in place.
+//! `_cheats` of `cheat.cpp`: all the cheats, a process-wide static owned by Rust.
 //!
 //! Every access runs under the game-state mutex, or at startup; each is a field-sized load or
 //! store that creates no reference and ends before the next call.
@@ -316,13 +316,6 @@ pub fn change_max_hl_cheat(new_value: i32) -> i32 {
     invalidate_window_classes_data(WindowClass::WC_SMALLMAP, 2, false);
 
     i32::from(settings_game().construction.map_height_limit.get())
-}
-
-/// `_cheats`, which C++ aliases in place.
-#[expect(unsafe_code, reason = "exports the storage under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cheats() -> *mut Cheats {
-    cheats()
 }
 
 /// The cheats a test sets, restored when it ends.

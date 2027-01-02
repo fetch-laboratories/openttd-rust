@@ -19,7 +19,4 @@ struct OpenTTDWorldObject { OpenTTDCommandCost *out, *tmp, *aux; };
 struct OpenTTDWorldServices;
 #include "abi-table-genworld.h"
 const OpenTTDWorldServices &GetRustWorldServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_generate_world_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, GenWorldMode, uint32_t, uint32_t, bool, GWDoneProc *const *);
-}
 #endif /* RUST_WORLD_GENERATION_FFI_H */

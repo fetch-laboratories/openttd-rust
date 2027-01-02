@@ -16,7 +16,6 @@
 #include "../rust/landscape_generation_table.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/movement_ffi.h"
-#include "../rust/object_resolver_table.h"
 #include "../rust/session_ffi.h"
 #include "../rust/world_generation_ffi.h"
 #include "../rust/vehicle_maintenance_ffi.h"
@@ -63,7 +62,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(gfxinit) \
 	X(session) \
 	X(startup) \
-	X(object_cmd) \
 	X(spritegroup) \
 	X(console) \
 	X(process) \

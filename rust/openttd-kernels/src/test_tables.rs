@@ -254,7 +254,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     command: ptr::null(),
     company: ptr::null(),
     cost: ptr::null(),
-    resolver: ptr::null(),
     shared: ptr::null(),
     towns: ptr::null(),
 };

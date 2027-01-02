@@ -27,7 +27,7 @@ use crate::fileio_type::{
 };
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
-use crate::genworld::{GWDoneProc, GenWorldMode};
+use crate::genworld::GenWorldMode;
 use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
@@ -852,6 +852,9 @@ impl<'a> Session<'a> {
 
     /// `MakeNewGame`.
     pub(crate) fn make_new_game(&self, from_heightmap: bool, reset_settings: bool) -> Outcome {
+        fn finish_new_game(session: &Session<'_>) -> Outcome {
+            session.make_new_game_done()
+        }
         set_game_mode(GameMode::GM_NORMAL);
         if !from_heightmap {
             /* "reload" command needs to know what mode we were in. */
@@ -862,9 +865,7 @@ impl<'a> Session<'a> {
 
         crate::newgrf_config::reset_grf_config(true);
 
-        crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
-            session.make_new_game_done()
-        })));
+        crate::genworld::generate_world_set_callback(Some(finish_new_game));
         let settings = settings_game();
         crate::genworld::generate_world(
             self,
@@ -889,10 +890,10 @@ impl<'a> Session<'a> {
 
         crate::newgrf_config::reset_grf_config(true);
 
-        crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
+        crate::genworld::generate_world_set_callback(Some(|session| {
             session.make_new_editor_world_done();
             Ok(())
-        })));
+        }));
         let settings = settings_game();
         crate::genworld::generate_world(
             self,

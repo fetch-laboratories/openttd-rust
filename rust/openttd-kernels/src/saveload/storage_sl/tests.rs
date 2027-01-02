@@ -435,7 +435,6 @@ fn wire_grf_and_session(
         command: std::ptr::null(),
         company: company_svc,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        resolver: std::ptr::null(),
         shared,
         towns: town_leaves,
     });
