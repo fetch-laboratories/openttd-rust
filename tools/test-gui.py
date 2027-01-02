@@ -88,8 +88,13 @@ class DrawingWorkloadTests(unittest.TestCase):
                 blitter = name.removeprefix("draw-")
                 if name == drawing.NAME:
                     blitter = drawing.BLITTER
+                expected_debug = (
+                    "driver=1,sprite=3"
+                    if name == drawing.EVICTION_SCENARIO
+                    else "driver=1"
+                )
                 self.assertEqual(
-                    drawing.game_args(scenario), ["-b", blitter, "-d", "driver=1"]
+                    drawing.game_args(scenario), ["-b", blitter, "-d", expected_debug]
                 )
                 message = "dbg: [driver:1] Successfully loaded blitter '{}'\n"
                 (root / "stderr.log").write_text(message.format(blitter))
