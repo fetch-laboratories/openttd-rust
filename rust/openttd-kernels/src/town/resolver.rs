@@ -1733,6 +1733,7 @@ mod tests {
             query(&proto, 0x40, 0),
             (u32::from(TOWN_HOUSE_COMPLETED) | (5 << 2), true)
         );
+        assert_eq!(query(&proto, 0x66, 0x00), (u32::MAX, true));
         // SAFETY: Live stack scopes and resolver services.
         let (proto_bits, proto_trigs) = unsafe {
             (

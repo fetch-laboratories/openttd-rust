@@ -908,6 +908,17 @@ mod tests {
             prop(err_ref, 0, 1, 0x08, &[0]),
             Some((ChangeInfoResult::CIR_SUCCESS, 0))
         );
+        // Invalid override_id >= NEW_HOUSE_OFFSET is ignored without touching house_mngr.
+        assert_eq!(
+            prop(
+                err_ref,
+                0,
+                1,
+                0x15,
+                &[u8::try_from(NEW_HOUSE_OFFSET).unwrap()]
+            ),
+            Some((ChangeInfoResult::CIR_SUCCESS, 0))
+        );
         // Advance nfo_line so `find_or_emplace_error` records a distinct error entry.
         // SAFETY: Serialized test access to _cur_gps.
         unsafe { (*crate::newgrf_loading::cur_gps()).nfo_line = 2 };
