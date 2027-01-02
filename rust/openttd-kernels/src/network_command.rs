@@ -405,8 +405,10 @@ impl CommandCallback {
 
     /// Call the callback, if it is not [`CommandCallback::NONE`].
     pub(crate) fn call(self, reply: &Reply<'_>) {
-        #[cfg(feature = "native-test-support")]
-        crate::native_test_support::observe_callback(self.0, reply);
+        #[cfg(test)]
+        if self != Self::NONE {
+            tests::record_callback(self, reply);
+        }
         (self.entry().function)(self, reply);
     }
 }
@@ -1377,6 +1379,426 @@ pub(crate) mod tests {
                 id
             ),
             [1, 1, 1, 1, 6, 6, 1, 8, 1, 2, 3, 4]
+        );
+    }
+
+    thread_local! {
+        static SENT_CLIENT_PACKETS: std::cell::RefCell<Vec<Vec<u8>>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[expect(unsafe_code, reason = "reads the test's queued outgoing packet bytes")]
+    fn record_client_packet(
+        _tcp: *mut crate::network_tcp::NetworkTCPSocketHandler,
+        event: &crate::network_tcp::testing::Event<'_>,
+    ) {
+        let crate::network_tcp::testing::Event::Queued(packet) = event else {
+            return;
+        };
+        // SAFETY: `packet.data` is initialized for `packet.size` bytes after `prepare_to_send`.
+        let wire = unsafe { crate::services::ffi_slice(packet.data, packet.size) }.to_vec();
+        SENT_CLIENT_PACKETS.with_borrow_mut(|sent| sent.push(wire));
+    }
+
+    /// Expected `PACKET_CLIENT_COMMAND` wire frame from pinned `OpenTTD` 15.3 (`SendCommand` +
+    /// `EndianBuffer`): `[u16 size][u8 29][u8 company][u16 cmd][u16 err_msg][u16 len][args][u8 cb]`.
+    /// Uses literal pinned 15.3 wire IDs so renumbering Rust enums fails the test.
+    fn expected_client_command_frame(
+        company: u8,
+        pinned_cmd_id: u16,
+        args: &[u8],
+        callback: u8,
+    ) -> Vec<u8> {
+        const PACKET_CLIENT_COMMAND_15_3: u8 = 29;
+        let mut body = Vec::with_capacity(9 + args.len());
+        body.push(PACKET_CLIENT_COMMAND_15_3);
+        body.push(company);
+        body.extend_from_slice(&pinned_cmd_id.to_le_bytes());
+        body.extend_from_slice(&0_u16.to_le_bytes());
+        body.extend_from_slice(&u16::try_from(args.len()).unwrap().to_le_bytes());
+        body.extend_from_slice(args);
+        body.push(callback);
+        let mut wire = Vec::with_capacity(2 + body.len());
+        wire.extend_from_slice(&u16::try_from(2 + body.len()).unwrap().to_le_bytes());
+        wire.extend_from_slice(&body);
+        wire
+    }
+
+    fn check_client_command_wire(
+        posting: &impl CommandPosting,
+        cb: CommandCallback,
+        pinned_cmd_id: u16,
+        exp_args: &[u8],
+        exp_cb: u8,
+    ) {
+        send_command(
+            posting.cmd(),
+            crate::table::strings::STR_NULL,
+            cb,
+            CompanyID::from_base(0),
+            &posting.args(),
+        );
+        let sent = SENT_CLIENT_PACKETS.take();
+        assert_eq!(
+            sent,
+            vec![expected_client_command_frame(
+                0,
+                pinned_cmd_id,
+                exp_args,
+                exp_cb
+            )]
+        );
+    }
+
+    /// Production client `Posting::new(cmd)` + `CommandPosting::args()` + `send_command`
+    /// encodes exact `OpenTTD` 15.3 `PACKET_CLIENT_COMMAND` wire bytes for all five protocol
+    /// commands, preserves valid callback `14`, and clears a mismatched callback to `0` with log.
+    #[test]
+    fn client_send_command_wire_bytes_match_original_for_all_five_commands_and_callback_fallback() {
+        use crate::command::Posting;
+        use crate::company_identity::CmdRenamePresident;
+        use crate::landscape_cmd::CmdTerraformLand;
+        use crate::road_cmd::CmdBuildRoadDepot;
+        use crate::signs_cmd::CmdPlaceSign;
+        use crate::slope_type::Slope;
+        use crate::vehicle_transactions::clone::CmdCloneVehicle;
+
+        crate::network::set_network_server(false);
+        crate::network_client::testing::client(crate::network_client::ServerStatus::STATUS_ACTIVE);
+        crate::network_tcp::testing::observe(record_client_packet);
+        SENT_CLIENT_PACKETS.with_borrow_mut(Vec::clear);
+        crate::debug::tests::take();
+
+        let cb_other = CommandCallback::CcPlaySound_CONSTRUCTION_OTHER;
+        assert_eq!(cb_other.0, 14);
+
+        let rename = Posting::new(CmdRenamePresident {
+            text: b"Protocol574_0",
+        });
+        // Pinned OpenTTD 15.3 `Commands` IDs from `src/command_type.h`:
+        // 63=CMD_RENAME_PRESIDENT, 119=CMD_CLONE_VEHICLE, 67=CMD_PLACE_SIGN,
+        // 10=CMD_TERRAFORM_LAND, 27=CMD_BUILD_ROAD_DEPOT.
+        check_client_command_wire(&rename, cb_other, 63, b"Protocol574_0\0", 14);
+        check_client_command_wire(
+            &Posting::new(CmdCloneVehicle {
+                tile: TileIndex::from_base(0x1234),
+                veh_id: VehicleID::from_base(0x5678),
+                share_orders: true,
+            }),
+            CommandCallback::NONE,
+            119,
+            &[0x34, 0x12, 0x00, 0x00, 0x78, 0x56, 0x00, 0x00, 0x01],
+            0,
+        );
+        check_client_command_wire(
+            &Posting::new(CmdPlaceSign {
+                tile: TileIndex::from_base(0x0405),
+                text: b"First574".as_slice(),
+            }),
+            CommandCallback::NONE,
+            67,
+            b"\x05\x04\x00\x00First574\0",
+            0,
+        );
+        check_client_command_wire(
+            &Posting::new(CmdTerraformLand {
+                tile: TileIndex::from_base(0x0809),
+                slope: Slope::SLOPE_N,
+                dir_up: true,
+            }),
+            CommandCallback::NONE,
+            10,
+            &[0x09, 0x08, 0x00, 0x00, 0x08, 0x01],
+            0,
+        );
+        check_client_command_wire(
+            &Posting::new(CmdBuildRoadDepot {
+                tile: TileIndex::from_base(0x0A0B),
+                rt: RoadType::ROADTYPE_ROAD,
+                dir: DiagDirection::DIAGDIR_NE,
+            }),
+            cb_other,
+            27,
+            &[0x0B, 0x0A, 0x00, 0x00, 0x00, 0x00],
+            14,
+        );
+        // Mismatched callback (`CcPlaceSign` on `CMD_RENAME_PRESIDENT`) logs and sends 0.
+        check_client_command_wire(
+            &rename,
+            CommandCallback::CcPlaceSign,
+            63,
+            b"Protocol574_0\0",
+            0,
+        );
+
+        let logs = crate::debug::tests::take();
+        assert!(logs.iter().any(|(cat, level, msg)| {
+            cat == "net"
+                && *level == 0
+                && msg == b"Unknown callback for command; no callback sent (command: 63)"
+        }));
+    }
+
+    /// `DistributeCommandPacket` keeps callback + `my_cmd` only for the owning client (or for
+    /// server `EXECUTION` when `owner` is null) and skips clients before `STATUS_MAP`.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "inspects the test's own socket and execution queues"
+    )]
+    fn distribute_command_packet_filters_callbacks_by_owner() {
+        crate::services_assert::isolate_test!(isolate_test_record);
+        crate::network::set_network_server(true);
+        crate::services_assert::bind_test_services(&crate::test_tables::SHARED, true);
+        crate::window_func::testing::bind();
+        for cs in server::iterate().collect::<Vec<_>>() {
+            server::delete(cs);
+        }
+        free_local_command_queue();
+        let next_frame = crate::network_frame::frame_counter_max().wrapping_add(1);
+
+        let owner = server::testing::client(2);
+        let other = server::testing::client(3);
+        let pre_map = server::testing::client(4);
+        server::set_status(owner, ClientStatus::STATUS_ACTIVE);
+        server::set_status(other, ClientStatus::STATUS_ACTIVE);
+        server::set_status(pre_map, ClientStatus::STATUS_AUTHORIZED);
+
+        let mut client_cmd = CommandPacket {
+            data: CommandData::from_vec(vec![0x0B, 0x0A, 0, 0, 0, 0]),
+            callback: CommandCallback::CcPlaySound_CONSTRUCTION_OTHER,
+            frame: 0,
+            err_msg: StringID::from_base(0),
+            company: CompanyID::from_base(0),
+            cmd: Commands::CMD_BUILD_ROAD_DEPOT,
+            my_cmd: false,
+        };
+        // SAFETY: All sockets are live in the pool and nothing borrows their queues.
+        unsafe { distribute_command_packet(&raw mut client_cmd, owner.cast_const()) };
+
+        // SAFETY: Reads the queues populated above.
+        unsafe {
+            let owner_q = &*server::outgoing(owner);
+            let other_q = &*server::outgoing(other);
+            let pre_map_q = &*server::outgoing(pre_map);
+            let exec_q = &*EXECUTION.get();
+            assert_eq!(owner_q.len(), 1);
+            assert_eq!(
+                (owner_q[0].callback, owner_q[0].my_cmd, owner_q[0].frame),
+                (
+                    CommandCallback::CcPlaySound_CONSTRUCTION_OTHER,
+                    true,
+                    next_frame
+                )
+            );
+            assert_eq!(other_q.len(), 1);
+            assert_eq!(
+                (other_q[0].callback, other_q[0].my_cmd, other_q[0].frame),
+                (CommandCallback::NONE, false, next_frame)
+            );
+            assert_eq!(pre_map_q.len(), 0);
+            assert_eq!(exec_q.len(), 1);
+            assert_eq!(
+                (exec_q[0].callback, exec_q[0].my_cmd, exec_q[0].frame),
+                (CommandCallback::NONE, false, next_frame)
+            );
+        }
+
+        let mut server_cmd = CommandPacket {
+            data: CommandData::from_vec(b"Server574\0".to_vec()),
+            callback: CommandCallback::CcPlaySound_CONSTRUCTION_OTHER,
+            frame: 0,
+            err_msg: StringID::from_base(0),
+            company: CompanyID::from_base(0),
+            cmd: Commands::CMD_RENAME_PRESIDENT,
+            my_cmd: false,
+        };
+        // SAFETY: As above.
+        unsafe { distribute_command_packet(&raw mut server_cmd, std::ptr::null()) };
+
+        // SAFETY: Reads the queues populated above.
+        unsafe {
+            let owner_q = &*server::outgoing(owner);
+            let other_q = &*server::outgoing(other);
+            let exec_q = &*EXECUTION.get();
+            assert_eq!(owner_q.len(), 2);
+            assert_eq!(
+                (owner_q[1].callback, owner_q[1].my_cmd, owner_q[1].frame),
+                (CommandCallback::NONE, false, next_frame)
+            );
+            assert_eq!(other_q.len(), 2);
+            assert_eq!(
+                (other_q[1].callback, other_q[1].my_cmd, other_q[1].frame),
+                (CommandCallback::NONE, false, next_frame)
+            );
+            assert_eq!(exec_q.len(), 2);
+            assert_eq!(
+                (exec_q[1].callback, exec_q[1].my_cmd, exec_q[1].frame),
+                (
+                    CommandCallback::CcPlaySound_CONSTRUCTION_OTHER,
+                    true,
+                    next_frame
+                )
+            );
+        }
+
+        server::delete(owner);
+        server::delete(other);
+        server::delete(pre_map);
+        free_local_command_queue();
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct ObservedCallback {
+        callback: CommandCallback,
+        cmd: Commands,
+        succeeded: bool,
+        cost: i64,
+        tile: TileIndex,
+    }
+
+    thread_local! {
+        static OBSERVED_CALLBACKS: std::cell::RefCell<Vec<ObservedCallback>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn record_callback(callback: CommandCallback, reply: &Reply<'_>) {
+        OBSERVED_CALLBACKS.with_borrow_mut(|recorded| {
+            recorded.push(ObservedCallback {
+                callback,
+                cmd: reply.cmd,
+                succeeded: reply.result.succeeded(),
+                cost: reply.result.get_cost(),
+                tile: reply.tile,
+            });
+        });
+    }
+
+    fn post_net_packet(cmd: Commands, data: Vec<u8>, callback: CommandCallback, my_cmd: bool) {
+        crate::command::post_from_net(&CommandPacket {
+            data: CommandData::from_vec(data),
+            callback,
+            frame: 0,
+            err_msg: StringID::from_base(0),
+            company: CompanyID::from_base(0),
+            cmd,
+            my_cmd,
+        });
+    }
+
+    /// Executing a queued network command (`post_from_net` -> `internal_post` -> `callback.call`)
+    /// dispatches a non-null callback unconditionally (even when `my_cmd == false`), dispatches
+    /// nothing for `CommandCallback::NONE`, and delivers the real callback reply fields
+    /// `(succeeded=true, cost=0, tile=0)` for `CMD_RENAME_PRESIDENT` and
+    /// `(succeeded=true, cost=1_300, tile=place)` for `CMD_BUILD_ROAD_DEPOT`.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "configures the test's own company and command tables"
+    )]
+    fn post_from_net_dispatches_callbacks_independently_of_my_cmd_with_rename_and_depot_replies() {
+        use crate::command::Posting;
+        use crate::company_identity::CmdRenamePresident;
+        use crate::landscape_cmd::fixture::Commands as FixtureCommands;
+        use crate::road_cmd::CmdBuildRoadDepot;
+        use crate::road_type::RoadTypes;
+        use crate::sound_type::SoundFx;
+        use crate::test_kit::{TestStations, leak};
+
+        thread_local! {
+            static CMD_TABLE: std::cell::Cell<Option<&'static crate::services::CommandServices>> =
+                const { std::cell::Cell::new(None) };
+        }
+        extern "C" fn get_cmd() -> &'static crate::services::CommandServices {
+            CMD_TABLE.get().unwrap()
+        }
+
+        crate::services_assert::isolate_test!(isolate_test_record);
+        let stations = TestStations::new();
+        let fixture = FixtureCommands::new((6, 6), &stations, |_| {});
+        let company = crate::company::CompanyRef::get(CompanyID::from_base(0));
+        company.set_avail_roadtypes(RoadTypes::from_element(RoadType::ROADTYPE_ROAD));
+        // SAFETY: Fixture company record owned by this test.
+        unsafe {
+            (*company.finances()).money = 1_000_000;
+        }
+        CMD_TABLE.set(Some(fixture.command));
+        crate::command_post::bind(leak(crate::command_post::Services {
+            command: get_cmd,
+            ..crate::test_tables::COMMAND_POST
+        }));
+        crate::services_assert::bind_test_services(fixture.shared, true);
+        crate::news_func::testing::take();
+        crate::language::testing::install_strings(&[
+            crate::language::testing::numbers(crate::table::strings::STR_COMPANY_NAME, 1),
+            crate::language::testing::numbers(crate::table::strings::STR_PRESIDENT_NAME, 1),
+            crate::language::testing::numbers(crate::table::strings::STR_PRESIDENT_NAME_MANAGER, 1),
+            crate::language::testing::numbers(crate::table::strings::STR_SV_UNNAMED, 0),
+        ]);
+        settings_client().sound.confirm.set(true);
+        crate::company::set_price(crate::economy_type::Price::PR_BUILD_DEPOT_ROAD, 1_300);
+        crate::sound::testing::listen(None);
+        crate::sound::testing::heard();
+        OBSERVED_CALLBACKS.with_borrow_mut(Vec::clear);
+
+        let depot_place = TileIndex::from_base(16 * 64 + 16);
+        let sound_other = u16::from(SoundFx::SND_1F_CONSTRUCTION_OTHER.to_underlying());
+        let cb_other = CommandCallback::CcPlaySound_CONSTRUCTION_OTHER;
+
+        // 1. Queued rename with `my_cmd == false` invokes callback with (succeeded, cost=0, tile=0).
+        post_net_packet(
+            Commands::CMD_RENAME_PRESIDENT,
+            Posting::new(CmdRenamePresident { text: b"Net574_cb" }).args(),
+            cb_other,
+            false,
+        );
+        assert_eq!(crate::sound::testing::heard(), vec![sound_other]);
+        assert_eq!(
+            OBSERVED_CALLBACKS.take(),
+            vec![ObservedCallback {
+                callback: cb_other,
+                cmd: Commands::CMD_RENAME_PRESIDENT,
+                succeeded: true,
+                cost: 0,
+                tile: TileIndex::from_base(0),
+            }]
+        );
+
+        // 2. Queued rename with `CommandCallback::NONE` and `my_cmd == true` invokes no callback.
+        post_net_packet(
+            Commands::CMD_RENAME_PRESIDENT,
+            Posting::new(CmdRenamePresident {
+                text: b"Net574_none",
+            })
+            .args(),
+            CommandCallback::NONE,
+            true,
+        );
+        assert_eq!(crate::sound::testing::heard(), Vec::<u16>::new());
+        assert_eq!(OBSERVED_CALLBACKS.take(), Vec::<ObservedCallback>::new());
+
+        // 3. Queued road depot invokes callback with (succeeded, cost=1_300, tile=depot_place).
+        post_net_packet(
+            Commands::CMD_BUILD_ROAD_DEPOT,
+            Posting::new(CmdBuildRoadDepot {
+                tile: depot_place,
+                rt: RoadType::ROADTYPE_ROAD,
+                dir: DiagDirection::DIAGDIR_NE,
+            })
+            .args(),
+            cb_other,
+            false,
+        );
+        assert_eq!(crate::sound::testing::heard(), vec![sound_other]);
+        assert_eq!(
+            OBSERVED_CALLBACKS.take(),
+            vec![ObservedCallback {
+                callback: cb_other,
+                cmd: Commands::CMD_BUILD_ROAD_DEPOT,
+                succeeded: true,
+                cost: 1_300,
+                tile: depot_place,
+            }]
         );
     }
 }

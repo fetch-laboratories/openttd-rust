@@ -10,10 +10,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+pub(crate) use crate::sdl_events::SDL_EVENT_SIZE;
+
 /// `SDL_QUIT` (`SDL_events.h`).
 pub(crate) const SDL_QUIT: u32 = 0x100;
-/// `sizeof(SDL_Event)` on Linux x86-64.
-pub(crate) const SDL_EVENT_SIZE: usize = 56;
 
 static QUIT_FILE: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     let path = std::env::var_os("OPENTTD_NET_SDL_QUIT_FILE")?;

@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "command_func.h"
 #include "network/network.h"
-#include "network/network_func.h"
 #include "order_backup.h"
 #include "vehicle_base.h"
 #include "window_func.h"

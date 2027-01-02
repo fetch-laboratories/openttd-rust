@@ -199,3 +199,30 @@ def auth_response(
     keys = derive_keys(secret, client_public, server_public, password)
     ciphertext, mac = Aead(keys[0], exchange_nonce).write(message, client_public)
     return client_public + mac + ciphertext, keys
+
+
+def auth_verify(
+    server_secret: bytes,
+    server_public: bytes,
+    exchange_nonce: bytes,
+    response_payload: bytes,
+    password: bytes = b"",
+) -> tuple[bytes, bytes] | None:
+    """Verify a client's 56-byte `AUTH_RESPONSE` payload, returning `(c2s, s2c)` or `None`."""
+    if len(response_payload) != 56:
+        return None
+    client_public = response_payload[:32]
+    mac = response_payload[32:48]
+    ciphertext = response_payload[48:56]
+    shared = x25519(server_secret, client_public)
+    if shared == bytes(32):
+        return None
+    digest = hashlib.blake2b(
+        shared + server_public + client_public + password, digest_size=64
+    ).digest()
+    c2s, s2c = digest[:32], digest[32:]
+    try:
+        Aead(c2s, exchange_nonce).read(ciphertext, mac, client_public)
+    except ValueError:
+        return None
+    return c2s, s2c

@@ -12,13 +12,26 @@ import time
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer, network_leave, network_map, network_talk
+from . import (
+    core,
+    multiplayer,
+    network_leave,
+    network_map,
+    network_talk,
+    preload,
+    savegame,
+)
 from .configuration import under_memcheck
-from .console_adapter import CLOCK_STEP, RESOLVER_ORDER, console_adapter
+from .network_proxy import (
+    PacketEntry,
+    PacketLog,
+    PeerProxy,
+    ProxySet,
+    ProxyTarget,
+)
 
 NAME = "network-protocol-loopback"
 # A rejected or dropped client leaves both processes running; without this the
@@ -70,13 +83,26 @@ HOLD_TICK, STOP_TICK = 4, 20
 LIVE_PLACES, PLACE_COMMANDS = 2, 4
 LIVE_COMMANDS = LIVE_PLACES * PLACE_COMMANDS
 # The server waits a second time, in the frame of this command of each client, until both have
-# compared their states in a frame of an earlier one.
-SECOND_HOLD = 4
+# compared their states in a frame of an earlier one. Five frames between holds flushes four
+# complete frames (`H+1..H+4`), fitting both attempt 1 (`H+1` + probe `H+2`) and a full
+# split-read retry (`H+3` + probe `H+4`) inside the flushed window.
+SECOND_HOLD = 5
 # The least number of live frames from the last command's on that each client compares.
 SYNC_CHECKS = 5
-# How many commands the client may need until one runs in a frame with a comparison.
-DRAWS = 50
-CMD_ROAD_DEPOT, CMD_RENAME = 27, 63
+CMD_TERRAFORM, CMD_ROAD_DEPOT, CMD_RENAME = 10, 27, 63
+CMD_PLACE_SIGN, CMD_CLONE_VEHICLE = 67, 119
+SLOPE_N = 8
+CALLBACK_CONSTRUCTION_OTHER = 14
+# 2000-12-31, with `74 - (STOP_TICK + 1) = 53` date_fract so `on-next-calendar-month`
+# fires `scripts/stop.scr` on tick 21 before `timer_game_tick::elapsed(1)` (`initial + 20`).
+STOP_DATE = 730850
+STOP_DATE_FRACT = 74 - (STOP_TICK + 1)
+STOP_DONE_LOG = "stop-done.txt"
+ADMIN_PASSWORD = "stats574"
+REVISION = re.compile(r"Network revision name: (.*)$")
+VERSION_NUMBER = re.compile(r"^version_number\s*=\s*([0-9A-Fa-f]+)\s*$", re.M)
+SYNCED_LINE = re.compile(r"^NET574 synced (\d+)$")
+RECV_SYNC_LINE = re.compile(r"Client::Receive_SERVER_SYNC\(\): sync_frame=(\d+),")
 # An address of this machine that only the scenario's own peers connect from.
 BANNED = "127.0.0.3"
 # What a server's console and log say of a ban, and of the peers that its listener meets.
@@ -95,7 +121,6 @@ LIVE = (
 )
 REFUSED = "exec scripts/refused.scr"
 REFUSED_LOG = "refused.txt"
-CALLBACK = "_Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE"
 
 
 class Scenario(core.Scenario, total=False):
@@ -114,6 +139,7 @@ class Summary(TypedDict):
     banned: list[str]
     command_payloads: list[str]
     callbacks: int
+    company_stats: list[str]
     game_info: list[str]
     left: network_leave.Left
     live: Live
@@ -160,48 +186,6 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    import migration
-
-    folder.mkdir(parents=True, exist_ok=True)
-    source = core.ROOT / "tools/simulation/network_protocol-console.cpp"
-    candidate = (build / "openttd-rust").is_file()
-    replaced: tuple[str, ...] = ()
-    if candidate:
-        revision = multiplayer.fixture_revision(
-            (build / "generated/rev.cpp").read_text(),
-            (migration.REFERENCE_BUILD / "generated/rev.cpp").read_text(),
-        )
-        combined = folder / "network-protocol.cpp"
-        # Relative include so ccache shares entries across worktrees (#1798).
-        combined.write_text('#include "network_protocol-console.cpp"\n' + revision)
-        source = combined
-        replaced = ("generated/rev.cpp.o",)
-    return console_adapter(
-        build,
-        folder,
-        env,
-        source,
-        "network_protocol",
-        wraps=(
-            "pthread_setname_np",
-            *(
-                ("pthread_join",)
-                if candidate
-                else (
-                    CALLBACK,
-                    "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
-                    "_ZNSt6thread4joinEv",
-                )
-            ),
-            *CLOCK_STEP,
-            *RESOLVER_ORDER,
-        ),
-        replace_objects=replaced,
-        native_test_support=True,
-    )
-
-
 # A packet's type and its first byte, which is also a frame and the next packet's type.
 PACKET_MARKER = re.compile(r" ?\d+ [0-9a-f]{2}")
 
@@ -238,17 +222,27 @@ class Peer:
     checked: int = 0
     # How long a wait lasts where a scenario's steps are shorter than `step`.
     wait_limit: int | None = None
+    proxy: PeerProxy | None = None
+    packet_log: PacketLog | None = None
+    is_server: bool = False
+    sdl_cmd_file: Path | None = None
+    admin_port: int = 0
+    action_seq: int = 0
     reader: threading.Thread = field(init=False)
 
-    @staticmethod
-    def kind_of(line: str) -> int | None:
-        """The type of the packet that a line `NET574 packet SERVER CLIENT FRAME TYPE BYTES`
-        logs, or None for any other line. Match packets by this field and never by a part of
-        the line: " 32 20" is also a frame 32 and a type 20, and a count of it went one past
-        what the game had sent (#1710)."""
-        if not line.startswith("NET574 packet "):
-            return None
-        return int(line.split()[5])
+    def _notify_packet(self) -> None:
+        with self.condition:
+            self.condition.notify_all()
+
+    def attach_packet_log(self, log: PacketLog) -> None:
+        """Bind a proxy `PacketLog` so `wait_packet` wakes on arriving packets."""
+        self.packet_log = log
+        log.add_listener(self._notify_packet)
+
+    def attach_proxy(self, proxy: PeerProxy) -> None:
+        """Bind a client `PeerProxy` and observe its server-to-client packets."""
+        self.proxy = proxy
+        self.attach_packet_log(proxy.s2c)
 
     def __post_init__(self) -> None:
         self.step = step_limit(self.timeout)
@@ -348,6 +342,51 @@ class Peer:
 
         return self.wait_until(f"{marker} of {count}", reached, after, failure, allowed)
 
+    def packet_cursor(self) -> int:
+        """Current entry count of the peer's packet log, for slicing later packets."""
+        if self.packet_log is None:
+            return 0
+        return self.packet_log.length()
+
+    def wait_packet_match(
+        self,
+        what: str,
+        predicate: Callable[[PacketEntry], bool],
+        count: int = 1,
+        failure: re.Pattern[str] | None = None,
+        after: int = 0,
+    ) -> int:
+        """Wait for the `count`th proxy-recorded packet matching `predicate` from `after` on."""
+        if self.packet_log is None:
+            raise RuntimeError(f"{self.folder.name}: no packet log attached")
+        log = self.packet_log
+        position = self.checked
+        waited = self.step if self.wait_limit is None else self.wait_limit
+        deadline = time.monotonic() + waited
+        with self.condition:
+            while True:
+                while position < len(self.received):
+                    line = self.received[position]
+                    if failure is not None and failure.search(line):
+                        self.reveal(position + 1)
+                        raise RuntimeError(f"{self.folder.name}: {line} before {what}")
+                    position += 1
+                found = 0
+                for index, entry in enumerate(log.snapshot(after), after):
+                    if predicate(entry):
+                        found += 1
+                        if found >= count:
+                            return index
+                left = deadline - time.monotonic()
+                if self.ended or left <= 0:
+                    break
+                self.condition.wait(left)
+            self.reveal(len(self.received))
+            why = "the process ended" if self.ended else f"{waited} s passed"
+        raise StepExpired(
+            f"{self.folder.name}: missing {what} ({why}); last line: {self.last()}"
+        )
+
     def wait_packet(
         self,
         kind: int,
@@ -355,17 +394,14 @@ class Peer:
         failure: re.Pattern[str] | None = None,
         after: int = 0,
     ) -> int:
-        """Wait for the line of the `count`th received packet of this type from `after` on,
-        and return its index. The game logs a packet before its handler runs; the wait may
-        end before or after the handler."""
-        found = 0
-
-        def reached(line: str) -> bool:
-            nonlocal found
-            found += self.kind_of(line) == kind
-            return found >= count
-
-        return self.wait_until(f"packet {kind} of {count}", reached, after, failure)
+        """Wait for the `count`th proxy-recorded packet of `kind` from `after` on."""
+        return self.wait_packet_match(
+            f"packet {kind} of {count}",
+            lambda entry: entry.kind == kind,
+            count=count,
+            failure=failure,
+            after=after,
+        )
 
     def count(self, marker: str) -> int:
         """How many lines received so far hold `marker`: the baseline of a step's wait, read
@@ -374,10 +410,11 @@ class Peer:
         with self.condition:
             return sum(marker in line for line in self.received)
 
-    def count_packets(self, kind: int) -> int:
-        """How many packets of this type the game received so far, as `count`."""
-        with self.condition:
-            return sum(self.kind_of(line) == kind for line in self.received)
+    def count_packets(self, kind: int, start: int = 0) -> int:
+        """How many proxy-recorded packets of `kind` arrived from `start` on."""
+        if self.packet_log is None:
+            raise RuntimeError(f"{self.folder.name}: no packet log attached")
+        return self.packet_log.count(kind, start)
 
     def dismiss(self, marker: str) -> None:
         """Wait for a line the scenario itself provoked, and count none up to it as a failure."""
@@ -388,10 +425,29 @@ class Peer:
         with self.condition:
             return self.received[-1] if self.received else "(none)"
 
-    def trigger(self, action: str) -> None:
-        pending = self.folder / "trigger.tmp"
-        pending.write_text(action + "\n")
-        pending.replace(self.folder / "trigger.txt")
+    def trigger(self, action: str) -> int:
+        """Deliver a console command, password, or exit to the peer and return its sequence."""
+        self.action_seq += 1
+        seq = self.action_seq
+        if self.is_server:
+            scripts = self.folder / "scripts"
+            scripts.mkdir(exist_ok=True)
+            (scripts / f"act_{seq}.scr").write_text(
+                f'{action}\necho "NET574 action {seq}"\n'
+            )
+            enter(self, f"exec scripts/act_{seq}.scr")
+            return seq
+        target = self.sdl_cmd_file or (self.folder / "sdl-cmd.txt")
+        pending = target.with_suffix(".tmp")
+        if action == "exit":
+            line = f"{seq} exit\n"
+        elif action.startswith("password "):
+            line = f"{seq} {action}\n"
+        else:
+            line = f"{seq} console {action}\n"
+        pending.write_text(line)
+        pending.replace(target)
+        return seq
 
     def exited(self, what: str) -> int:
         """The process's status, waiting at most one step for it to exit."""
@@ -423,9 +479,14 @@ class Peer:
             )
 
     def release(self, held: str = "map") -> None:
-        """Release the held map, the held save "save-n" or the held tick "tick-n", each through its own FIFO. That
-        opens without blocking, retried until the step limit, so a peer that died cannot hold
-        the session."""
+        """Release the held map (through `PeerProxy`), held save `"save-n"`, or held tick
+        `"tick-n"` (through its FIFO), bounded by `self.step`."""
+        if held == "map" and self.proxy is not None:
+            try:
+                self.proxy.release_map_done(lambda: self.ended, self.step)
+            except TimeoutError as error:
+                raise StepExpired(f"{error}; last line: {self.last()}") from None
+            return
         deadline = time.monotonic() + self.step
         while True:
             try:
@@ -445,6 +506,12 @@ class Peer:
             release.write("release\n")
 
 
+def _distinct_port(host: str, taken: int) -> int:
+    while (candidate := free_port(host)) == taken:
+        pass
+    return candidate
+
+
 def start(
     binary: Path,
     folder: Path,
@@ -456,6 +523,28 @@ def start(
     env: dict[str, str],
 ) -> Peer:
     folder.mkdir(parents=True)
+    is_server = mode == "server"
+    admin_port = _distinct_port(host, port) if is_server else 0
+    network_settings: dict[str, str] = {
+        "server_game_type": "local",
+        "server_port": str(port),
+        # The held joiner takes the issuer's name, which the server makes unique.
+        "client_name": "Protocol574" + ("issuer" if mode == "hold" else mode),
+        "participate_survey": "no",
+        "max_commands_in_queue": "128",
+        # A client whose map the scenario holds must not time out.
+        "max_download_time": "32000",
+        "client_secret_key": multiplayer.AUTH_SECRET,
+        **patience(),
+    }
+    if is_server:
+        network_settings |= {
+            "commands_per_frame": "1",
+            "commands_per_frame_server": "1",
+            "server_admin_port": str(admin_port),
+            "admin_password": ADMIN_PASSWORD,
+            "allow_insecure_admin_login": "true",
+        }
     core.write_config(
         # write_config reads only the kind and settings of a save game.
         cast(
@@ -470,20 +559,8 @@ def start(
                     },
                     "gui": {"threaded_saves": "false"},
                     # The server compresses the map that it sends, on its save thread.
-                    "misc": {"savegame_format": "zlib" if mode == "server" else "none"},
-                    "network": {
-                        "server_game_type": "local",
-                        "server_port": str(port),
-                        # The held joiner takes the issuer's name, which the server makes unique.
-                        "client_name": "Protocol574"
-                        + ("issuer" if mode == "hold" else mode),
-                        "participate_survey": "no",
-                        "max_commands_in_queue": "128",
-                        # A client whose map the scenario holds must not time out.
-                        "max_download_time": "32000",
-                        "client_secret_key": multiplayer.AUTH_SECRET,
-                        **patience(),
-                    },
+                    "misc": {"savegame_format": "zlib" if is_server else "none"},
+                    "network": network_settings,
                 },
             },
         ),
@@ -495,23 +572,32 @@ def start(
     scripts = folder / "scripts"
     scripts.mkdir()
     (scripts / "game_start.scr").write_text(
-        "network574 server\n" if mode == "server" else ""
+        (
+            "saveconfig\n"
+            "setting network.frame_freq 0\n"
+            f"authorized_key add company:1 {multiplayer.AUTH_PUBLIC}\n"
+            'echo "NET574 ready server"\n'
+        )
+        if is_server
+        else ""
     )
-    (scripts / "on_client.scr").write_text(f"network574 {mode}\n")
+    (scripts / "on_client.scr").write_text("")
     refused = [f"script {folder / REFUSED_LOG}", *SERVER_ONLY, "script"]
     (scripts / "refused.scr").write_text("\n".join(refused) + "\n")
     (scripts / "live.scr").write_text("\n".join(LIVE) + "\n")
-    if mode == "hold":
-        (folder / "hold-map").touch()
-        os.mkfifo(folder / "map-release")
-    if mode == "server":
+    (scripts / "stop.scr").write_text(
+        'save stop\necho "NET574 saved"\n'
+        if is_server
+        else f"save stop\nscript {folder / STOP_DONE_LOG}\necho done\nscript\n"
+    )
+    if is_server:
         for held in (1, 2):
             os.mkfifo(folder / f"tick-{held}-release")
         for held in range(1, network_map.HELD_SAVES + 1):
             os.mkfifo(folder / f"save-{held}-release")
     arguments = (
         ["-D", "-g", str(source)]
-        if mode == "server"
+        if is_server
         else ["-n", f"{host}:{port}#1", "-vsdl", "-b32bpp-anim", "-r", "640x480"]
     )
     command = [
@@ -527,6 +613,18 @@ def start(
         "net=9,desync=1,sl=1",
     ]
     (folder / "command.json").write_text(json.dumps(command))
+    sdl_cmd_file = None if is_server else folder / "sdl-cmd.txt"
+    peer_env = (
+        {
+            "OPENTTD_NET_HOLD_SAVE_DIR": str(folder),
+            "OPENTTD_NET_HOLD_TICKS_DIR": str(folder),
+        }
+        if is_server
+        else {
+            "OPENTTD_NET_SDL_CMD_FILE": str(sdl_cmd_file),
+            "OPENTTD_NET_CLIENT_SYNC_LOG": "1",
+        }
+    )
     process = core.open_own_game(
         command,
         folder,
@@ -537,24 +635,23 @@ def start(
             "XDG_CONFIG_HOME": str(folder / "config"),
             "XDG_CACHE_HOME": str(folder / "cache"),
             "SDL_VIDEODRIVER": "offscreen",
-            "OPENTTD_PROTOCOL_KEY": multiplayer.AUTH_PUBLIC,
-            "OPENTTD_PROTOCOL_STOP": str(
-                core.rows(source, "DATE")[0]["tick_counter"] + STOP_TICK
-            ),
-            "OPENTTD_PROTOCOL_HOLD": str(
-                core.rows(source, "DATE")[0]["tick_counter"] + HOLD_TICK
-            ),
-        },
+        }
+        | peer_env,
     )
-    return Peer(process, folder, timeout)
+    return Peer(
+        process,
+        folder,
+        timeout,
+        is_server=is_server,
+        sdl_cmd_file=sdl_cmd_file,
+        admin_port=admin_port,
+    )
 
 
 def packets(peer: Peer, kind: int) -> list[bytes]:
-    return [
-        bytes.fromhex(parts[6])
-        for line in peer.lines
-        if line.startswith("NET574 packet ") and (parts := line.split())[5] == str(kind)
-    ]
+    if peer.packet_log is None:
+        raise RuntimeError(f"{peer.folder.name}: no packet log attached")
+    return peer.packet_log.packets(kind)
 
 
 @dataclass
@@ -595,12 +692,13 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
         raise RuntimeError("joiner received a quit for an unknown client")
 
 
-def reconnect(server: Peer, issuer: Peer, joiner: Peer) -> None:
+def reconnect(server: Peer, issuer: Peer, joiner: Peer, host: str) -> None:
     """Let a joined client try what only a server may run, and then join anew."""
-    network_talk.Talk(server, issuer, joiner).settle_join()
-    issuer.trigger(REFUSED)
-    issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
-    issuer.trigger("reconnect 1")
+    network_talk.Talk(server, issuer, joiner, host).settle_join()
+    seq = issuer.trigger(REFUSED)
+    issuer.wait(f"NET574 action {seq}", failure=JOIN_FAILURE)
+    seq = issuer.trigger("reconnect 1")
+    issuer.wait(f"NET574 action {seq}", failure=SEND_ERROR)
 
 
 def refused_lines(issuer: Peer) -> list[str]:
@@ -643,11 +741,56 @@ class Site:
     vehicle: int
     depot: int
     places: list[int]
+    side: int
 
-    def action(self) -> str:
-        """The adapter's `build` line."""
-        numbers = (self.vehicle, self.depot, *self.places)
-        return " ".join(("build", self.sign, *map(str, numbers)))
+    def commands(self) -> list[tuple[int, bytes, int]]:
+        """The `(cmd, args, callback)` packets that build every clear place."""
+        out: list[tuple[int, bytes, int]] = []
+        for tile in self.places:
+            out.append(
+                (CMD_CLONE_VEHICLE, struct.pack("<IIB", self.depot, self.vehicle, 1), 0)
+            )
+            out.append(
+                (
+                    CMD_PLACE_SIGN,
+                    struct.pack("<I", tile) + self.sign.encode() + b"\0",
+                    0,
+                )
+            )
+            out.append(
+                (
+                    CMD_TERRAFORM,
+                    struct.pack("<IBB", tile + 3 + 3 * self.side, SLOPE_N, 1),
+                    0,
+                )
+            )
+            out.append(
+                (
+                    CMD_ROAD_DEPOT,
+                    struct.pack("<IBB", tile, 0, 0),
+                    CALLBACK_CONSTRUCTION_OTHER,
+                )
+            )
+        return out
+
+
+def inject_renames(issuer: Peer) -> None:
+    """Send 24 president-rename commands over `issuer`'s encrypted upstream leg."""
+    assert issuer.proxy is not None
+    for index in range(24):
+        issuer.proxy.inject_client_command(
+            0,
+            CMD_RENAME,
+            f"Protocol574_{index}\0".encode(),
+            CALLBACK_CONSTRUCTION_OTHER,
+        )
+
+
+def inject_site(peer: Peer, site: Site) -> None:
+    """Send every command of `site` over `peer`'s encrypted upstream leg."""
+    assert peer.proxy is not None
+    for cmd, args, callback in site.commands():
+        peer.proxy.inject_client_command(0, cmd, args, callback)
 
 
 def clear_places(
@@ -698,20 +841,36 @@ def construction(source: Path) -> list[Site]:
         for row in core.rows(chunks, "DEPT").values()
         if types[row["xy"]] >> 4 == 2
     )
+    side = int(len(types) ** 0.5)
     paused = clear_places(chunks, range(-1, 6), 1, [])
     live = clear_places(chunks, range(5), 2 * LIVE_PLACES, paused)
     return [
-        Site("Protocol574", bus, depot, paused),
-        Site("First574", bus, depot, live[:LIVE_PLACES]),
-        Site("Second574", bus, depot, live[LIVE_PLACES:]),
+        Site("Protocol574", bus, depot, paused, side),
+        Site("First574", bus, depot, live[:LIVE_PLACES], side),
+        Site("Second574", bus, depot, live[LIVE_PLACES:], side),
     ]
+
+
+def _is_command(entry: PacketEntry, cmd: int) -> bool:
+    return (
+        entry.kind == 30
+        and len(entry.data) >= 4
+        and struct.unpack_from("<H", entry.data, 2)[0] == cmd
+    )
 
 
 def build(issuer: Peer, joiner: Peer, site: Site) -> None:
     """With the joiner in the game, the client builds and gets its last command's result."""
-    joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
-    issuer.trigger(site.action())
-    issuer.wait("NET574 callback ", 25, failure=JOIN_FAILURE)
+    joiner.wait("Client::status = ACTIVE", failure=JOIN_FAILURE)
+    cursors = [peer.packet_cursor() for peer in (issuer, joiner)]
+    inject_site(issuer, site)
+    for peer, start_cursor in zip((issuer, joiner), cursors, strict=True):
+        peer.wait_packet_match(
+            "paused depot command",
+            lambda entry: _is_command(entry, CMD_ROAD_DEPOT),
+            after=start_cursor,
+            failure=JOIN_FAILURE,
+        )
 
 
 def identity(peer: Peer) -> int:
@@ -734,30 +893,38 @@ def in_server_order(server: Peer, clients: tuple[Peer, Peer]) -> tuple[Peer, Pee
 
 def build_live(
     server: Peer, clients: tuple[Peer, Peer], sites: list[Site]
-) -> tuple[Peer, Peer]:
+) -> tuple[tuple[Peer, Peer], dict[int, int]]:
     """Both clients build at once in the running game. The server waits inside a tick until the
     commands of both are in its sockets, so it runs them in the same ticks each time, and once
     more until both have compared their states between the commands."""
     server.wait("NET574 held")
+    held = held_frame(server)
     builders = in_server_order(server, clients)
-    sent = [peer.count("NET574 sent") for peer in builders]
+    live_starts = {
+        identity(peer): peer.proxy.c2s.length()
+        for peer in builders
+        if peer.proxy is not None
+    }
     for peer, site in zip(builders, sites, strict=True):
-        peer.trigger(site.action())
-    for peer, before in zip(builders, sent, strict=True):
-        peer.wait("NET574 sent", before + 1, SYNC_ERROR)
+        inject_site(peer, site)
+    # Pre-arm STEP_ONE on BOTH clients BEFORE releasing tick-1 so no live frame in
+    # `held + 1 .. held + SECOND_HOLD - 1` can slip past un-gated.
+    first = held + 1
+    for peer in clients:
+        assert peer.proxy is not None
+        peer.proxy.arm_sync_gate(first)
     server.release("tick-1")
     server.wait("NET574 held", 2)
-    first = held_frame(server) + 1
     for peer in clients:
         await_sync(peer, range(first, first + SECOND_HOLD - 1), 1)
     server.release("tick-2")
-    return builders
+    return builders, live_starts
 
 
 def held_frame(server: Peer) -> int:
     """The frame in which the server first waited."""
     return next(
-        int(line.split()[3]) for line in server.lines if line.startswith("NET574 held ")
+        int(line.split()[2]) for line in server.lines if line.startswith("NET574 held ")
     )
 
 
@@ -766,61 +933,130 @@ def sync_error(peer: Peer) -> str | None:
         return next((line for line in peer.lines if SYNC_ERROR.search(line)), None)
 
 
-def compared(client: Peer) -> list[int]:
-    """The live frames that ended with a comparison of the client's state."""
-    with client.condition:
-        return [
-            int(line.split()[2])
-            for line in client.lines
-            if line.startswith("NET574 compares ")
-        ]
-
-
 def await_sync(client: Peer, frames: range, count: int) -> None:
-    """Wait until the client has compared its state in so many of these live frames. States that
-    differ stay so: a comparison in any later frame shows it."""
-    found = 0
-
-    def reached(line: str) -> bool:
-        nonlocal found
-        if line.startswith("NET574 compares "):
-            found += int(line.split()[2]) in frames
-        return found >= count or bool(SYNC_ERROR.search(line))
-
-    client.wait_until(f"{count} sync checks from frame {frames.start} on", reached)
+    """Step `client` through `count` gated sync comparisons inside `frames`, confirming each
+    by releasing `FRAME(F+1)` followed by a tagged no-op `SERVER_MOVE` sentinel on the same
+    stream and waiting for confirmation at the next game-thread `select()` so neither coalesced
+    overwrites nor split reads can be mistaken for a completed comparison."""
+    assert client.proxy is not None
+    proxy = client.proxy
+    if not proxy.is_sync_armed():
+        proxy.arm_sync_gate(frames.start)
+    counted = 0
+    last_gated: int | None = None
+    try:
+        while counted < count:
+            try:
+                frame = proxy.wait_gated_frame(last_gated, client.step)
+            except TimeoutError as error:
+                raise StepExpired(f"{error}; last line: {client.last()}") from None
+            last_gated = frame
+            client.wait(f"NET574 synced {frame}", failure=SYNC_ERROR)
+            proxy.release_probe_frame()
+            client.wait(f"NET574 confirmed {frame}", failure=SYNC_ERROR)
+            missed = any(
+                f"Missed frame for sync-test: {frame} /" in line
+                for line in client.lines
+            )
+            if not missed and frame in frames:
+                counted += 1
+            if counted >= count:
+                break
+            if frame + 3 >= frames.stop:
+                raise RuntimeError(
+                    f"{client.folder.name}: only {counted} of {count} sync checks in {frames}"
+                )
+            proxy.advance_sync_gate(frame + 2)
+    finally:
+        proxy.set_sync_pass()
     if error := sync_error(client):
         raise RuntimeError(f"{client.folder.name}: {error}")
 
 
 def lose_sync(peers: list[Peer], client: Peer) -> None:
-    """The comparisons are real, those of a command's frame too: none failed so far, and the
-    client loses its sync in the very frame of its command in which it left the server's
-    sequence of random numbers, which the console calls `drew`. It tells the server, which
-    closes the connection, and ends."""
+    """Corrupt one `PACKET_SERVER_SYNC` seed and hold all subsequent `s2c` packets so the
+    client must detect the mismatch, report `CLIENT_ERROR(DESYNC)`, and perform no further
+    sync comparisons up to exit (#1685)."""
     for peer in peers:
         if error := sync_error(peer):
             raise RuntimeError(f"{peer.folder.name}: {error}")
-    # It leaves it only where a sync packet waits for the frame, which not every frame has.
-    for attempt in range(1, DRAWS + 1):
-        client.trigger("draw")
-        client.wait("NET574 drew ", attempt)
-        with client.condition:
-            draws = [line for line in client.lines if line.startswith("NET574 drew ")]
-        drew, due = draws[-1].split()[2:]
-        if due == "true":
+    assert client.proxy is not None
+    proxy = client.proxy
+    proxy.arm_corrupt_sync()
+    last_corrupted: int | None = None
+    corrupted = 0
+    for _ in range(3):
+        try:
+            corrupted = proxy.wait_corrupted_frame(last_corrupted, client.step)
+        except TimeoutError as error:
+            raise StepExpired(f"{error}; last line: {client.last()}") from None
+        last_corrupted = corrupted
+        marker = f"NET574 synced {corrupted}"
+        index = client.wait_until(
+            f"sync error on frame {corrupted}",
+            lambda line, m=marker: "Sync error detected" in line or line == m,
+        )
+        if "Sync error detected" in client.lines[index]:
             break
+        proxy.release_probe_frame()
+        client.wait(f"NET574 confirmed {corrupted}")
+        if not any(
+            f"Missed frame for sync-test: {corrupted} /" in line
+            for line in client.lines
+        ):
+            raise RuntimeError(
+                f"{client.folder.name}: ignored corrupted sync seed on frame {corrupted}"
+            )
+        proxy.advance_sync_gate(corrupted + 2)
     else:
-        raise RuntimeError(f"{client.folder.name}: no sync check in {draws}")
-    client.wait("Sync error detected")
+        raise RuntimeError(
+            f"{client.folder.name}: repeated split reads prevented sync error detection"
+        )
     peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
     client.finish()
-    # The whole log, up to the client's exit: no comparison after the error either (#1685).
-    after = [frame for frame in compared(client) if frame >= int(drew)]
-    if after != [int(drew)]:
+    # The whole log up to exit: zero sync completions at/after `corrupted` and zero later syncs (#1685).
+    after_synced = [
+        int(match[1])
+        for line in client.lines
+        if (match := SYNCED_LINE.match(line)) and int(match[1]) >= corrupted
+    ]
+    after_recv = [
+        int(match[1])
+        for line in client.lines
+        if (match := RECV_SYNC_LINE.search(line)) and int(match[1]) > corrupted
+    ]
+    if after_synced or after_recv:
         raise RuntimeError(
-            f"{client.folder.name}: its state differs since frame {drew}, and it compared it "
-            f"in frames {after} until it ended"
+            f"{client.folder.name}: sync activity after frame {corrupted}: "
+            f"synced={after_synced}, received={after_recv}"
         )
+
+
+def await_stop_save(peer: Peer) -> None:
+    """Wait until `scripts/stop.scr` has written and closed `save/stop.sav`."""
+    if peer.is_server:
+        peer.wait("NET574 saved", failure=SYNC_ERROR)
+        return
+    done_file = peer.folder / STOP_DONE_LOG
+    deadline = time.monotonic() + peer.step
+    while True:
+        with peer.condition:
+            bad = next(
+                (line for line in peer.received if SYNC_ERROR.search(line)), None
+            )
+            ended = peer.ended
+        if bad:
+            raise RuntimeError(f"{peer.folder.name}: {bad}")
+        if done_file.is_file() and "Console log file closed." in done_file.read_text(
+            errors="replace"
+        ):
+            return
+        if ended or time.monotonic() >= deadline:
+            why = "the process ended" if ended else f"{peer.step} s passed"
+            raise StepExpired(
+                f"{peer.folder.name}: missing stop save marker ({why}); last line: {peer.last()}"
+            )
+        time.sleep(0.05)
 
 
 def run_live(
@@ -828,32 +1064,33 @@ def run_live(
 ) -> tuple[tuple[Peer, Peer], Live]:
     """End the pause, let both clients build, and wait until every peer has saved its world and
     each client has compared its state."""
+    for peer in (server, *clients):
+        seq = peer.trigger("schedule on-next-calendar-month scripts/stop.scr")
+        peer.wait(f"NET574 action {seq}", failure=SYNC_ERROR)
+    (server.folder / "hold-ticks").touch()
     enter(server, "exec scripts/live.scr")
-    builders = build_live(server, clients, sites)
+    builders, live_starts = build_live(server, clients, sites)
     # A client that finds a difference says so before the server hears of it.
     for peer in (*clients, server):
-        peer.wait("NET574 saved ", failure=SYNC_ERROR)
-    live = observe_live(server, builders)
+        await_stop_save(peer)
+    live = observe_live(server, builders, live_starts)
     last = held_frame(server) + LIVE_COMMANDS
     for peer in clients:
         await_sync(peer, range(last, 1 << 32), SYNC_CHECKS)
     return builders, live
 
 
-def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
+def observe_live(
+    server: Peer, builders: tuple[Peer, Peer], live_starts: dict[int, int]
+) -> Live:
     """The server runs one command of each client in each frame after the held one, and tells
     both clients the same; only its sender gets a command as its own, with its callback."""
     held = held_frame(server)
-    sent: dict[int, list[bytes]] = {identity(peer): [] for peer in builders}
-    # Both queues were full before the first pair ran: the server read them in one loop, after
-    # the held frame and before the next.
-    for line in server.lines:
-        if (
-            line.startswith("NET574 packet true ")
-            and (parts := line.split())[5] == "29"
-        ):
-            if int(parts[4]) == held:
-                sent.setdefault(int(parts[3]), []).append(bytes.fromhex(parts[6]))
+    sent: dict[int, list[bytes]] = {}
+    for peer in builders:
+        assert peer.proxy is not None
+        peer_id = identity(peer)
+        sent[peer_id] = peer.proxy.c2s.packets(29, live_starts[peer_id])
     if [len(data) for data in sent.values()] != [LIVE_COMMANDS] * 2:
         raise RuntimeError(
             f"the clients sent {[len(data) for data in sent.values()]} live commands "
@@ -899,30 +1136,82 @@ def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
     }
 
 
-def check_callbacks(
-    server: Peer, builders: tuple[Peer, Peer], sites: list[Site]
-) -> int:
-    """Each client got the results of its own commands and of no other: the issuer's renames
-    and the depots of each builder. The number of all."""
+def check_callbacks(builders: tuple[Peer, Peer], sites: list[Site]) -> int:
+    """Each client received `(callback == 14, own == True)` for its own rename and depot
+    commands and `(callback == 0, own == False)` for the other client's commands."""
     paused, *live = sites
     count = 0
-    for peer in (server, *builders):
-        found = [
-            line.split()[3:]
-            for line in peer.lines
-            if line.startswith("NET574 callback ")
+    for peer in builders:
+        is_issuer = peer.folder.name == "issuer"
+        places = (paused.places if is_issuer else []) + live[
+            builders.index(peer)
+        ].places
+        expected = [(CMD_RENAME, 0)] * (24 if is_issuer else 0) + [
+            (CMD_ROAD_DEPOT, place) for place in places
         ]
-        issuer = peer.folder.name == "issuer"
-        places = paused.places if issuer else []
-        if peer is not server:
-            places = places + live[builders.index(peer)].places
-        renames = [(str(CMD_RENAME), "true", "0")] * (24 if issuer else 0)
-        if [(x[0], x[1], x[2]) for x in found[: len(renames)]] != renames or [
-            (x[0], x[1], x[3]) for x in found[len(renames) :]
-        ] != [(str(CMD_ROAD_DEPOT), "true", str(place)) for place in places]:
-            raise RuntimeError(f"{peer.folder.name}: callback results are {found}")
+        found: list[tuple[int, int]] = []
+        for data in packets(peer, 30):
+            item = command(data)
+            cmd = struct.unpack_from("<H", item.payload, 1)[0]
+            if item.callback != 0:
+                if item.callback != CALLBACK_CONSTRUCTION_OTHER or not item.own:
+                    raise RuntimeError(
+                        f"{peer.folder.name}: unexpected callback {item}"
+                    )
+                tile = (
+                    struct.unpack_from("<I", item.payload, 7)[0]
+                    if cmd == CMD_ROAD_DEPOT
+                    else 0
+                )
+                found.append((cmd, tile))
+            elif cmd in (CMD_RENAME, CMD_ROAD_DEPOT) and item.own:
+                raise RuntimeError(f"{peer.folder.name}: missing callback on own {cmd}")
+        if found != expected:
+            raise RuntimeError(
+                f"{peer.folder.name}: callback envelopes {found} != {expected}"
+            )
         count += len(found)
     return count
+
+
+def compare_mixed_saves(
+    server_save: Path, client_save: Path, *, load_tick: int
+) -> None:
+    """Compare server and mixed-build client `stop.sav`: identical except for the client's
+    single `GLOG[1]` `GLAT_LOAD` / `GLCT_REVISION` row recording its own revision."""
+    diffs = core.compare_saves(server_save, client_save, stats=core.empty_stats())
+    if len(diffs) != 1:
+        raise RuntimeError(
+            f"controlled-tick client/server semantic worlds differ: {diffs[:5]}"
+        )
+    diff = diffs[0]
+    if (
+        diff["chunk"] != "GLOG"
+        or diff["element"] != "1"
+        or diff["field"] != "element"
+        or diff["reference"] != repr("absent")
+        or diff["candidate"] != repr("present")
+    ):
+        raise RuntimeError(
+            f"controlled-tick client/server semantic worlds differ: {diff}"
+        )
+    glog = core.read_save(client_save)["GLOG"]
+    rows = {
+        index: cast(dict[str, object], savegame.decode_element(glog, body))
+        for index, body in glog["elements"]
+    }
+    first, second = rows.get(0), rows.get(1)
+    if (
+        first is None
+        or second is None
+        or second.get("at") != 1
+        or second.get("tick") != load_tick
+        or second.get("action[0]/ct") != 1
+        or "action[1]/ct" in second
+        or second.get("action[0]/revision[0]/revision.slver")
+        != first.get("action[0]/revision[0]/revision.slver")
+    ):
+        raise RuntimeError(f"unexpected mixed-build client GLOG[1]: {second}")
 
 
 def check_construction(source: Path, save: Path, sites: list[Site]) -> None:
@@ -1009,12 +1298,12 @@ def observe(
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
     unpack(saves[0])
-    stats: core.Stats = core.empty_stats()
-    for save in saves[1:]:
-        if core.compare_saves(saves[0], save, stats=stats):
-            raise RuntimeError("controlled-tick client/server semantic worlds differ")
-    check_construction(source, saves[0], sites)
     initial, final = core.rows(source, "DATE")[0], core.rows(saves[0], "DATE")[0]
+    for save in saves[1:]:
+        compare_mixed_saves(saves[0], save, load_tick=initial["tick_counter"])
+    if core.compare_saves(saves[1], saves[2], stats=core.empty_stats()):
+        raise RuntimeError("controlled-tick client semantic worlds differ")
+    check_construction(source, saves[0], sites)
     if final["tick_counter"] != initial["tick_counter"] + STOP_TICK or any(
         final[f"random_state[{i}]"] == initial[f"random_state[{i}]"] for i in (0, 1)
     ):
@@ -1023,7 +1312,8 @@ def observe(
     return {
         "banned": [],
         "command_payloads": [data.hex() for data in payloads],
-        "callbacks": check_callbacks(server, builders, sites),
+        "callbacks": check_callbacks(builders, sites),
+        "company_stats": [],
         "game_info": [],
         "left": {"keys": [], "packets": {}, "server": []},
         "live": {"commands": [], "seeds": []},
@@ -1127,9 +1417,17 @@ def discover(host: str, port: int) -> bytes:
     return data
 
 
+def masked_game_info(host: str, port: int, source: str = "") -> str:
+    """`PACKET_SERVER_GAME_INFO` with `server_revision` masked for mixed-build comparison."""
+    from . import coordinator_protocol
+
+    raw = game_info(host, port, source)
+    return coordinator_protocol.mask_game_info_revision(raw[2:], 1)
+
+
 def observe_discovery(server: Peer, host: str, port: int) -> list[str]:
     """What a peer learns of the server without joining it."""
-    found = [game_info(host, port).hex(), discover(host, port).hex()]
+    found = [masked_game_info(host, port), discover(host, port).hex()]
     # The peer of the game info has left.
     server.dismiss("closed connection")
     return found
@@ -1170,7 +1468,7 @@ def observe_ban(server: Peer, host: str, port: int) -> list[str]:
     server.wait(f"  1) {BANNED}")
     enter(server, f"unban {BANNED}")
     server.wait(f"Unbanned {BANNED}.")
-    answers = [refusal.hex(), game_info(host, port, BANNED).hex()]
+    answers = [refusal.hex(), masked_game_info(host, port, BANNED)]
     server.dismiss("closed connection")
     with server.condition:
         said = [
@@ -1180,6 +1478,40 @@ def observe_ban(server: Peer, host: str, port: int) -> list[str]:
         f"{line['level']} " + re.sub(r"on frame \d+", "on frame <n>", line["text"])
         for line in said
     ]
+
+
+def server_revision_info(server: Peer) -> tuple[str, int]:
+    """Read `(server_revision, _openttd_newgrf_version)` announced by the server."""
+    rev = next(
+        (m[1] for line in server.lines if (m := REVISION.search(line))),
+        None,
+    )
+    if rev is None:
+        raise RuntimeError("server: missing Network revision name line")
+    cfg = (server.folder / "openttd.cfg").read_text()
+    match = VERSION_NUMBER.search(cfg)
+    if match is None:
+        raise RuntimeError("server: missing version_number in saved openttd.cfg")
+    return rev, int(match[1], 16)
+
+
+def await_authorized_key(server: Peer) -> None:
+    """Wait until company 1's allow list holds the client's public key."""
+    needle = f"  {multiplayer.AUTH_PUBLIC}"
+    deadline = time.monotonic() + server.step
+    while True:
+        with server.condition:
+            start = len(server.lines)
+        seq = server.trigger("authorized_key list company:1")
+        server.wait(f"NET574 action {seq}", after=start)
+        with server.condition:
+            if any(needle in line for line in server.lines[start:]):
+                return
+        if time.monotonic() >= deadline or server.ended:
+            raise StepExpired(
+                f"server: missing company 1 authorized key within {server.step} s"
+            )
+        time.sleep(0.05)
 
 
 def finish_server(server: Peer) -> None:
@@ -1203,6 +1535,44 @@ def free_port(host: str) -> int:
         return probe.getsockname()[1]
 
 
+def _join_and_build_paused(
+    server: Peer,
+    launch_client: Callable[..., Peer],
+    peers: list[Peer],
+    source: Path,
+) -> tuple[Peer, Peer, list[Site]]:
+    """Join `issuer` and `joiner`, replay held renames, and build the paused site."""
+    issuer = launch_client("issuer", "issuer")
+    peers.append(issuer)
+    issuer.wait("Client::status = ACTIVE", failure=JOIN_FAILURE)
+    server.wait("status = ACTIVE", failure=JOIN_FAILURE)
+    joiner = launch_client("joiner", "hold", hold_map_done=True)
+    peers.append(joiner)
+    # Decrypted SERVER_MAP_DONE, held by proxy before reaching joiner.
+    joiner.wait_packet(23, failure=JOIN_FAILURE)
+    renames_cursor = issuer.packet_cursor()
+    inject_renames(issuer)
+    issuer.wait_packet_match(
+        "8 rename commands",
+        lambda entry: _is_command(entry, CMD_RENAME),
+        count=8,
+        after=renames_cursor,
+        failure=JOIN_FAILURE,
+    )
+    joiner.release()
+    issuer.wait_packet_match(
+        "24 rename commands",
+        lambda entry: _is_command(entry, CMD_RENAME),
+        count=24,
+        after=renames_cursor,
+        failure=JOIN_FAILURE,
+    )
+    sites = construction(source)
+    build(issuer, joiner, sites[0])
+    server.wait("status = ACTIVE", 2, JOIN_FAILURE)
+    return issuer, joiner, sites
+
+
 def session(
     binaries: dict[str, Path],
     source: Path,
@@ -1212,54 +1582,80 @@ def session(
     env: dict[str, str],
 ) -> tuple[Path, Summary]:
     peers: list[Peer] = []
+    proxies: ProxySet | None = None
     host = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
     port = free_port(host)
     client_role = "candidate" if server_role == "reference" else "reference"
     try:
         with core.game_slot():
-            launch = partial(
-                start, source=source, host=host, port=port, timeout=timeout, env=env
+            server = start(
+                binaries[server_role],
+                folder / "server",
+                source,
+                host,
+                port,
+                "server",
+                timeout,
+                env,
             )
-            server = launch(binaries[server_role], folder / "server", mode="server")
             peers.append(server)
             server.wait("NET574 ready server")
-            server.wait("NET574 allowed")
+            await_authorized_key(server)
+            proxies = ProxySet(
+                ProxyTarget(
+                    host,
+                    port,
+                    bytes.fromhex(multiplayer.AUTH_SECRET),
+                    server_revision_info(server),
+                )
+            )
+            server.attach_packet_log(proxies.server_log)
+
+            def launch_client(
+                name: str, mode: str, *, hold_map_done: bool = False
+            ) -> Peer:
+                assert proxies is not None
+                proxy = proxies.add(name, hold_map_done=hold_map_done)
+                peer = start(
+                    binaries[client_role],
+                    folder / name,
+                    source,
+                    proxy.host,
+                    proxy.port,
+                    mode,
+                    timeout,
+                    env,
+                )
+                peer.attach_proxy(proxy)
+                return peer
+
             found, banned = (
                 observe_discovery(server, host, port),
                 observe_ban(server, host, port),
             )
-            issuer = launch(binaries[client_role], folder / "issuer", mode="issuer")
-            peers.append(issuer)
-            issuer.wait("NET574 ready issuer", failure=JOIN_FAILURE)
-            server.wait("status = ACTIVE", failure=JOIN_FAILURE)
-            joiner = launch(binaries[client_role], folder / "joiner", mode="hold")
-            peers.append(joiner)
-            # Decrypted SERVER_MAP_DONE, before its handler runs.
-            joiner.wait_packet(23, failure=JOIN_FAILURE)
-            issuer.trigger("issue")
-            issuer.wait("NET574 callback ", 8)
-            joiner.release()
-            issuer.wait("NET574 callback ", 24)
-            paused, *others = sites = construction(source)
-            build(issuer, joiner, paused)
-            server.wait("status = ACTIVE", 2, JOIN_FAILURE)
+            issuer, joiner, sites = _join_and_build_paused(
+                server, launch_client, peers, source
+            )
             found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
-            reconnect(server, issuer, joiner)
-            issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
+            reconnect(server, issuer, joiner, host)
+            issuer.wait("Client::status = ACTIVE", 2, SEND_ERROR)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
-            network_map.leave(
-                peers,
-                lambda: launch(binaries[client_role], folder / "leaver", mode="leaver"),
-            )
-            talk = network_talk.Talk(server, issuer, joiner)
+            network_map.leave(peers, lambda: launch_client("leaver", "leaver"))
+            talk = network_talk.Talk(server, issuer, joiner, host)
             talk.before()
-            builders, live = run_live(server, (issuer, joiner), others)
+            builders, live = run_live(server, (issuer, joiner), sites[1:])
             talk.after()
+
+            def set_password(password: bytes) -> None:
+                assert proxies is not None
+                proxies.server_password = password
+
             left = network_leave.leave(
                 talk,
                 peers,
-                lambda: launch(binaries[client_role], folder / "guest", mode="leaver"),
+                lambda: launch_client("guest", "leaver"),
+                set_password=set_password,
             )
             lose_sync(peers, issuer)
             joiner.finish()
@@ -1267,24 +1663,35 @@ def session(
             summary = observe(peers, rejected, source, builders, sites)
             summary |= {
                 "banned": banned,
+                "company_stats": talk.company_stats,
                 "game_info": check_discovery(server, found),
                 "left": left,
                 "live": live,
                 "said": talk.said,
             }
     except Exception as error:
-        raise failure(error, peers) from error
+        raise failure(error, peers, proxies) from error
     except BaseException:
+        if proxies is not None:
+            proxies.close(patient(STEP_LIMIT))
         clean_up(peers)
         raise
-    if problems := clean_up(peers):
+    problems = (
+        proxies.close(patient(STEP_LIMIT)) if proxies is not None else []
+    ) + clean_up(peers)
+    if problems:
         raise StepExpired("cleanup: " + "; ".join(problems))
     return server.folder / "save/stop.sav", summary
 
 
-def failure(error: Exception, peers: list[Peer]) -> Exception:
+def failure(
+    error: Exception, peers: list[Peer], proxies: ProxySet | None = None
+) -> Exception:
     """The session's error, with any cleanup problem in its message."""
-    if problems := clean_up(peers):
+    problems = (
+        proxies.close(patient(STEP_LIMIT)) if proxies is not None else []
+    ) + clean_up(peers)
+    if problems:
         return RuntimeError(f"{error}; cleanup: " + "; ".join(problems))
     return error
 
@@ -1320,34 +1727,62 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         return scenario
     folder = job.out / NAME / "input"
     normalized, _ = core.normalize(Path(scenario["save"]), folder / "source")
-    # A client builds before the pause ends, and the company must be able to pay for it all.
+    # A client builds before the pause ends, the calendar date lands on month-end at
+    # `STOP_TICK`, the unclamped viewport matches across `-D` and `-vsdl`, and link-graph
+    # jobs cannot fire a nondeterministic join pause at month-end (#1657).
     source = folder / "source/paused-building.sav"
+    jobs = core.rows(core.read_save(normalized), "LGRJ")
     core.patch(
         normalized,
         source,
         {
-            "PATS": {0: {"construction.command_pause_level": 3}},
+            "DATE": {
+                0: {
+                    "date": STOP_DATE,
+                    "economy_date": STOP_DATE,
+                    "days_since_last_month": 30,
+                    "date_fract": STOP_DATE_FRACT,
+                    "economy_date_fract": STOP_DATE_FRACT,
+                }
+            },
+            "VIEW": {0: {"x": 0, "y": 8192, "zoom": 0}},
+            "LGRJ": {index: {"join_date": STOP_DATE + 4500} for index in jobs},
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "linkgraph.recalc_time": 9000,
+                }
+            },
             "PLYR": {0: {"money": 1_000_000}},
         },
     )
-    executables = job.prepared_console("network_protocol", adapter, folder)
+    net_preload = preload.net_preload(job.out, job.env, is_sanitized=core.sanitized())
     saves: dict[str, Path] = {}
     summaries: dict[str, Summary] = {}
     closed, services = closed_services()
+    run_env = (
+        job.env
+        | services
+        | {
+            "LD_PRELOAD": net_preload,
+            "OPENTTD_NET_LOOPBACK": "1",
+        }
+    )
     with closed:
         for role in core.ROLES:
             saves[role], summaries[role] = session(
-                executables,
+                job.binaries,
                 source,
                 folder / role,
                 role,
                 job.timeout,
-                job.env | services,
+                run_env,
             )
     for key in (
         "banned",
         "command_payloads",
         "callbacks",
+        "company_stats",
         "game_info",
         "left",
         "live",

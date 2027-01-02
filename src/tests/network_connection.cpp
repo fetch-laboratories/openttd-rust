@@ -3,7 +3,6 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../network/core/tcp_game.h"
-#include "../network/network_func.h"
 #include "../network/network.h"
 #include "../console_internal.h"
 #include "../core/backup_type.hpp"
